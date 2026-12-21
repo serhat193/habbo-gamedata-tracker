@@ -206,14 +206,20 @@ function draw(){
   last=null;
   more();
 }
+let checkedAt=0;
 async function load(){
+  if($("refresh").disabled)return;
   $("refresh").disabled=true;
   try{
-    data=await get("index.json");
-    draw();
+    const current=await get("index.json");
+    if(!data||JSON.stringify(data)!==JSON.stringify(current)){
+      data=current;
+      draw();
+    }
     const local=["127.0.0.1","localhost"].includes(location.hostname);
     const stamp=local?await get("local.json"):(await get("https://api.github.com/repos/serhat193/habbo-gamedata-tracker/actions/workflows/track.yml/runs?status=success&per_page=1")).workflow_runs[0]?.updated_at;
     $("check").textContent=stamp?date(stamp)+" TSİ":"—";
+    checkedAt=Date.now();
   }catch{
     $("check").textContent="Alınamadı";
     if(!data)$("list").textContent="Veriler yüklenemedi.";
@@ -229,6 +235,10 @@ $("theme").onclick=()=>theme(localStorage.theme!=="dark");
 $("refresh").onclick=load;
 $("search").oninput=()=>{clearTimeout(timer);timer=setTimeout(draw,200)};
 $("more").onclick=more;
-setInterval(()=>{if(!document.hidden && !$("search").value && window.scrollY===0) load()},300000);
+function refreshIfStale(){
+  if(!document.hidden && Date.now()-checkedAt>=120000)load();
+}
+document.addEventListener("visibilitychange",refreshIfStale);
+setInterval(refreshIfStale,30000);
 load();
 

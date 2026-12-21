@@ -26,3 +26,11 @@ http://127.0.0.1:8032/ adresini aç. Tarayıcıdaki Yenile yalnızca yayımlanan
 - İlk tarama değişiklik oluşturmaz. Eksik kaynaklar sonraki çalışmada tekrar denenir. Beşten fazla ve önceki toplamın yüzde 20'sinden çok kayıt silinecekse kaynak durdurulur. Gerçek bir toplu kaldırma halinde changes içindeki eşiği inceleyerek güncelle. Diğer başarılı kaynaklar kaydedilir. Hata günlüğü Actions içinde görünür.
 - Son başarılı kontrol canlı sitede GitHub API üzerinden son başarılı iş akışının bitişidir. API sınırında bilgi alınamayabilir. Yerelde son tam taramanın başlangıcı gösterilir. Saatler Türkiye saatidir.
 - Standart Linux çalıştırıcılı açık depo kullan. Zamanlama beş dakikadır. [GitHub zamanlayıcısı](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) gecikebilir veya çalışmayı atlayabilir. Açık depoda 60 gün etkinlik olmazsa zamanlama kapanabilir. Actions bölümünden yeniden etkinleştir. [Pages iş akışı](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) yalnızca site klasörünü sunar. Açık depodaki referanslar da herkes tarafından okunabilir.
+
+## Otomatik tarama ve kurtarma
+
+Gamedata timer (timer.yml), gamedata-timer ortamının 5 dakikalık bekleme kuralından sonra yeni zamanlayıcıyı ve Gamedata taramasını başlatır. Yeni bir depoda Settings → Environments altında gamedata-timer oluşturup Wait timer değerini 5 dakika olarak ayarla. Bu kural yoksa erken başlayan görev döngüyü durdurur. Bekleme süresine GitHub kuyruk süresi eklenebilir.
+
+Actions sayfasında zamanlayıcının waiting durumunda olması normaldir. Otomatik taramalar workflow_dispatch olarak görünür. Son kontrol saati yalnızca başarıyla tamamlanan Gamedata taramasından alınır. Site açıkken kontrol bilgisi yaklaşık iki dakikada bir yenilenir.
+
+Ana dala kod gönderildiğinde ve saatlik yedek zamanlama çalıştığında recover adımı aktif zamanlayıcı yoksa yeni bir tane başlatır. İki iş akışını da durdurmak için Actions üzerinden ikisini de devre dışı bırak ve bekleyen çalışmayı iptal et. Sadece elle tarama için Gamedata → Run workflow kullan. Bekleyen zamanlayıcı yoksa Gamedata timer → Run workflow ile tekrar başlatabilirsin.
