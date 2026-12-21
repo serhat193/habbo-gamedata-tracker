@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Habbo Gamedata Tracker</title>
+<link rel="stylesheet" href="style.css">
+<header><div class="wrap bar">
+<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#5354df"/><path d="M7 12 18 6 29 12 18 18Z M7 15 17 21V31L7 25Z" fill="white"/><path d="M29 15 19 21V31L29 25Z" fill="#a9caff"/></svg>
+<h1>Habbo <span>Gamedata Tracker</span></h1>
+<div id="hotels"></div><button id="theme" aria-label="Temayı değiştir">☾</button>
+</div></header>
+<main class="wrap">
+<div class="status"><span>Son başarılı kontrol <b id="check">—</b></span><span>Son değişiklik <b id="latest">—</b></span><button id="refresh">↻ Yenile</button></div>
+<nav id="tabs"></nav>
+<section>
+<div class="tools"><h2>Değişiklik geçmişi</h2><input id="search" type="search" aria-label="Geçmişte ara" placeholder="Ad, ID veya değer ara…"><select id="filter" aria-label="Değişiklik türü"><option value="">Tüm işlemler</option><option>Eklenen</option><option>Silinen</option><option>Değiştirilen</option></select></div>
+<div id="list" aria-live="polite">Veriler yükleniyor…</div>
+<button id="more" hidden>Daha eski kayıtları yükle</button>
+</section>
+<footer id="info"></footer>
+</main>
+<script src="app.js"></script>
+</html>

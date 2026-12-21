@@ -1,0 +1,47 @@
+:root{--bg:#f5f6fa;--surface:#fff;--text:#1a2338;--sub:#63708a;--line:#dfe4ed;--accent:#504cca;--soft:#eeefff;--green:#087950;--red:#c43849;--orange:#995400;color-scheme:light}
+.dark{--bg:#10131c;--surface:#191f2c;--text:#edf0fc;--sub:#a4b1ca;--line:#30394d;--accent:#aaaaff;--soft:#292951;--green:#51dcaa;--red:#ff899a;--orange:#fabe64;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Segoe UI",sans-serif}
+.wrap{width:min(1100px,94%);margin:auto}
+header,section,nav{background:var(--surface);border-bottom:1px solid var(--line)}
+.bar,.status,.tools,nav,#hotels,article{display:flex;align-items:center;gap:12px}
+.bar{min-height:74px}
+h1,h2{font-size:17px;margin:0 auto 0 0;letter-spacing:-.4px}
+h1{font-size:19px}h1 span{font-weight:500}
+button,input,select{font:inherit;font-size:13px;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 13px;min-width:0}
+button{cursor:pointer;font-weight:600}
+button:hover,button[aria-pressed=true]{color:var(--accent);background:var(--soft)}
+#hotels{background:var(--bg);padding:4px;border-radius:10px;gap:2px}
+#hotels button{padding:6px 16px;background:transparent;border:0;color:var(--sub)}
+#hotels [aria-pressed=true]{background:var(--surface);color:var(--accent);box-shadow:0 1px 4px #17224526}
+#theme{font-size:21px;padding:2px;width:38px}
+.status,footer,small,time{font-size:13px;color:var(--sub)}
+.status{margin:24px 0;gap:24px;flex-wrap:wrap}
+.status b{margin-left:5px;color:var(--text);font-weight:500}
+#refresh{margin-left:auto}
+nav,section{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:18px}
+nav{gap:0;padding:6px}
+nav button{flex:1;text-align:left;border:0;padding:13px 18px;color:var(--sub);white-space:nowrap}
+nav strong{display:block;font-size:22px;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.tools,article,time{padding:16px 21px;border-bottom:1px solid var(--line)}
+input{width:245px}
+.empty{text-align:center;padding:62px 15px;color:var(--sub)}
+.empty strong{display:block;color:var(--text);font-size:16px;margin:13px 0 4px}
+.mark,.icon{display:grid;place-items:center;border-radius:14px;background:var(--soft);color:var(--accent);width:52px;height:52px;font-size:26px;margin:auto}
+.icon{margin:0;flex:none;image-rendering:pixelated}
+time{display:block;background:var(--bg);font-weight:600;padding-block:9px}
+article{align-items:flex-start;overflow-wrap:anywhere}
+article div{min-width:0;flex:1}
+article b{font-size:12px;padding:4px 9px;border-radius:6px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.Eklenen{color:var(--green)}.Silinen{color:var(--red)}.Değiştirilen{color:var(--orange)}
+code{display:block;white-space:pre-wrap;font-size:13px;padding:4px 0}
+#more{margin:16px auto}#more:not([hidden]){display:block}
+footer{overflow-wrap:anywhere;padding-bottom:28px}
+@media(max-width:760px){
+.bar,.tools{flex-wrap:wrap;padding:12px;gap:8px}
+#hotels{order:3;width:100%}#hotels button{flex:1}
+.status{gap:6px;margin:14px 0}.status span{width:100%}#refresh{margin:0}
+nav{flex-wrap:wrap}nav button{padding:8px;font-size:12px}nav strong{font-size:17px}
+.tools h2{width:100%}input{flex:1;width:100px}
+article{padding:12px;gap:7px;flex-wrap:wrap}article div{flex-basis:70%}
+h1{font-size:16px}}

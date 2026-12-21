@@ -1,0 +1,65 @@
+name: Gamedata
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: gamedata-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  track:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - run: python3 -m unittest
+      - id: scan
+        run: |
+          python3 tracker.py || echo "partial=true" >> "$GITHUB_OUTPUT"
+          test -s site/index.json
+          git add state site
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Gamedata güncellendi"
+            git push origin HEAD:main
+          fi
+          sha256sum site/index.json site/index.html site/app.js site/style.css > site/version.txt
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]] || ! curl -fsS --max-time 20 "https://serhat193.github.io/habbo-gamedata-tracker/version.txt" | cmp -s site/version.txt -; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-pages-artifact@v4
+        if: steps.scan.outputs.deploy == 'true'
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: publish
+        if: steps.scan.outputs.deploy == 'true'
+      - name: Yayını doğrula
+        if: steps.scan.outputs.deploy == 'true'
+        env:
+          URL: ${{ steps.publish.outputs.page_url }}
+        run: |
+          for try in {1..15}; do
+            if curl -fsS --max-time 15 "${URL%/}/index.json?run=$GITHUB_RUN_ID-$try" | cmp -s site/index.json - &&
+               curl -fsS --max-time 15 "${URL%/}/version.txt?run=$GITHUB_RUN_ID-$try" | cmp -s site/version.txt -; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - if: steps.scan.outputs.partial == 'true'
+        run: exit 1
