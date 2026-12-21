@@ -143,6 +143,11 @@ article:hover{background:color-mix(in srgb,var(--surface) 97%,var(--blue))}
 .json-line[data-label]:after{content:attr(data-label);position:absolute;left:0;top:0;font:inherit;color:var(--sub)}
 .json-line.before:after{color:var(--red)}
 .json-line.after:after{color:var(--green)}
+@media(max-width:700px){
+  .tech,.tech code{min-width:0;max-width:100%}
+  .tech code{width:100%;white-space:pre;overflow-wrap:normal;word-break:normal;overflow-x:auto;overscroll-behavior-x:contain;tab-size:2;text-size-adjust:100%;-webkit-text-size-adjust:100%}
+  .tech .json-line{width:max-content;min-width:100%;padding-right:12px}
+}
 .furnidata{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .furnidata article{align-content:start;gap:2px 12px}
 .furnidata article:nth-child(2){border-top:none}
