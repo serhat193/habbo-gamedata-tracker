@@ -1,0 +1,33 @@
+name: Gamedata timer
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: gamedata-timer
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment:
+      name: gamedata-timer
+      deployment: false
+    steps:
+      - name: Check elapsed time and request the next scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          created=$(gh api "$api/runs/$GITHUB_RUN_ID" --jq .created_at)
+          if (( $(date +%s) - $(date -d "$created" +%s) < 295 )); then
+            echo "::error::Missing five-minute environment wait timer. Stopping."
+            exit 1
+          fi
+          gh workflow run timer.yml -R "$GITHUB_REPOSITORY" --ref main
+          gh workflow run track.yml -R "$GITHUB_REPOSITORY" --ref main -f automatic=true
