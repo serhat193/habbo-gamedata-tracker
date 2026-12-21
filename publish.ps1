@@ -1,6 +1,11 @@
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $repo = 'serhat193/habbo-gamedata-tracker'
+$env:Path += ";$env:ProgramFiles\Git\cmd;$env:ProgramFiles\GitHub CLI;$env:LOCALAPPDATA\Programs\Git\cmd"
+if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) {
+    winget install --id Git.Git --exact --source winget
+    if (!(Get-Command git.exe -ErrorAction SilentlyContinue)) { throw "Git for Windows bulunamadi." }
+}
 if (!(Get-Command gh -ErrorAction SilentlyContinue)) {
     winget install --id GitHub.cli --exact --source winget
     $env:Path += ";$env:ProgramFiles\GitHub CLI"
