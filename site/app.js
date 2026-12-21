@@ -215,19 +215,21 @@ async function load(){
   if($("refresh").disabled)return;
   $("refresh").disabled=true;
   try{
-    const current=await get("index.json");
+    const local=["127.0.0.1","localhost"].includes(location.hostname);
+    const version=local?"":"?v="+Math.floor(Date.now()/60000);
+    const current=await get("index.json"+version);
     if(!data||JSON.stringify(data)!==JSON.stringify(current)){
       data=current;
       draw();
     }
-    const local=["127.0.0.1","localhost"].includes(location.hostname);
-    const stamp=local?await get("local.json"):(await get("https://api.github.com/repos/serhat193/habbo-gamedata-tracker/actions/workflows/track.yml/runs?status=success&per_page=1")).workflow_runs[0]?.updated_at;
-    $("check").textContent=stamp?date(stamp)+" TSİ":"—";
-    checkedAt=Date.now();
+    const stamp=local?await get("local.json"):(await get("status.json"+version)).checked;
+    $("check").textContent=stamp?date(stamp)+" TSİ":"Tarama eksik";
+    if(stamp) localStorage.setItem("lastScan",stamp);
   }catch{
-    $("check").textContent="Alınamadı";
+    const saved=localStorage.getItem("lastScan");
+    $("check").textContent=saved?date(saved)+" TSİ (son bilinen)":"Alınamadı";
     if(!data)$("list").textContent="Veriler yüklenemedi.";
-  }finally{$("refresh").disabled=false}
+  }finally{checkedAt=Date.now();$("refresh").disabled=false}
 }
 function theme(dark){
   document.documentElement.classList.toggle("dark",dark);

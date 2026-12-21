@@ -51,7 +51,12 @@ jobs:
       - id: scan
         run: |
           cp site/index.json "$RUNNER_TEMP/before.json"
-          python3 tracker.py || echo "partial=true" >> "$GITHUB_OUTPUT"
+          if python3 tracker.py; then
+            date -u '+{"checked":"%Y-%m-%dT%H:%M:%SZ"}' > "$RUNNER_TEMP/status.json"
+          else
+            echo "partial=true" >> "$GITHUB_OUTPUT"
+            echo '{"checked":null}' > "$RUNNER_TEMP/status.json"
+          fi
           test -s site/index.json
           git add state site
           if ! git diff --cached --quiet; then
@@ -64,19 +69,15 @@ jobs:
             sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" site/index.html
             grep -Fq "$asset?v=$version" site/index.html
           done
-          sha256sum site/index.json site/index.html site/app.js site/style.css > site/version.txt
-          if [[ "$GITHUB_EVENT_NAME" == push || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "${{ inputs.automatic }}" != true ) ]] || ! curl -fsS --max-time 20 "https://serhat193.github.io/habbo-gamedata-tracker/version.txt" | cmp -s site/version.txt -; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-          fi
+          # Only the Pages artifact carries the heartbeat, never the Git history.
+          cp "$RUNNER_TEMP/status.json" site/status.json
+          sha256sum site/index.json site/index.html site/app.js site/style.css site/status.json > site/version.txt
       - uses: actions/upload-pages-artifact@v4
-        if: steps.scan.outputs.deploy == 'true'
         with:
           path: site
       - uses: actions/deploy-pages@v4
         id: publish
-        if: steps.scan.outputs.deploy == 'true'
       - name: Yayını doğrula
-        if: steps.scan.outputs.deploy == 'true'
         env:
           URL: ${{ steps.publish.outputs.page_url }}
         run: |
