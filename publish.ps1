@@ -30,6 +30,7 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u
 if ($LASTEXITCODE) { throw 'Git push basarisiz.' }
 $ErrorActionPreference = 'Continue'
 $mode = gh api "repos/$repo/pages" --jq .build_type 2>$null
+if ($LASTEXITCODE -ne 0) { $mode = $null }
 $ErrorActionPreference = 'Stop'
 if (!$mode) {
     Invoke-GithubCli api --method POST "repos/$repo/pages" -f build_type=workflow --silent
