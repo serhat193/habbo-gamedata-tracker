@@ -5,7 +5,7 @@ const types=["Eklendi","Değiştirildi","Silindi"];
 const fold=s=>s.toLowerCase().replaceAll("ı","i").replaceAll("i̇","i");
 const value=v=>v===undefined?"(alan yok)":typeof v==="string"?v||"(boş)":JSON.stringify(v,null,2);
 const date=v=>v?new Date(v).toLocaleString("tr-TR",{timeZone:"Europe/Istanbul",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—";
-let hotel="TR",source="external_texts",filter="",data,pages,last,group,generation=0,timer;
+let hotel="TR",source="external_texts",filter="",data,group,timer;
 const params=new URLSearchParams(location.search);
 let raw=params.get("view")==="all",feed={};
 if(Object.hasOwn(names,params.get("source")))source=params.get("source");
@@ -251,19 +251,6 @@ function row(entry,type){
   }
   return technical(body,[entry]);
 }
-function begin(time){
-  const block=add($("list"),"section");
-  block.dataset.day=dayKey(time);
-  const h=add(block,"div","","stamp");
-  add(h,"time",date(time)+" · TSİ").dateTime=time;
-  group=add(block,"div","",source);
-  group.counts=types.map((t,i)=>{
-    const n=add(h,"span","","count");
-    n.dataset.state=i;n.title=t;n.hidden=true;
-    return n;
-  });
-  last=time;
-}
 function families(entries){
   const root=new Map(), result=new Map();
   for(const entry of entries){
@@ -352,6 +339,7 @@ function highlight(d){
   const b=links.get(d);
   b.setAttribute("aria-current","date");
   b.closest("details").open=true;
+  $("quickDate").textContent=dayName(d,{day:"numeric",month:"short"})+" ⌄";
   $("currentDay").textContent=dayName(d,{day:"numeric",month:"short",year:"numeric"});
   $("newer").disabled=d===days[0];
   $("older").disabled=d===days.at(-1);
@@ -367,8 +355,8 @@ function layoutDates(){
   $(wide.matches?"rail":"sheet").append($("dates"));
   for(const block of $("dates").children)block.open=wide.matches||days.length<32||block.contains(links.get(active)||null);
   $("rail").hidden=!days.length||!wide.matches;
-  $("daybar").hidden=!days.length||(wide.matches&&!selected);
-  $("backAll").hidden=!selected;
+  $("daybar").hidden=!days.length||wide.matches;
+  $("backAll").hidden=true;
   $("pick").disabled=wide.matches;
   if(active)highlight(active);
 }
@@ -379,11 +367,19 @@ $("sheet").onclick=e=>{if(e.target===$("sheet")&&e.clientY<$("sheet").getBoundin
 function jump(d){
   hidePreview();
   if($("sheet").open)$("sheet").close();
-  selected=d;
-  draw();
-  $("historyLayout").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"start"});
+  if(!d)return;
+  if(filter||query){
+    filter="";$("search").value="";clearTimeout(timer);draw();
+  }
+  const scan=scans.find(s=>s.day===d);
+  if(!scan)return;
+  if(dirty)renderWindow();
+  scrollTo(0,scrollY+list.getBoundingClientRect().top+scan.top-58);
+  prevY=scrollY;
+  bar.classList.remove("away");
+  renderWindow();
+  highlight(d);
 }
-$("backAll").onclick=()=>jump("");
 $("newer").onclick=()=>jump(days[days.indexOf(active)-1]);
 $("older").onclick=()=>jump(days[days.indexOf(active)+1]);
 function timeline(history){
@@ -424,104 +420,331 @@ function timeline(history){
   active="";
   layoutDates();
   highlight(selected||days[0]);
-  return selected?byDay.get(selected):history;
+  return history.filter(g=>g.pages.length&&g.size!==0);
 }
-let tick=false;
-window.addEventListener("scroll",()=>{
-  if(selected||tick)return;
-  tick=true;
-  requestAnimationFrame(()=>{
-    tick=false;
-    if(selected)return;
-    const blocks=$("list").children;
-    let lo=0,hi=blocks.length;
-    while(lo<hi){
-      const mid=(lo+hi)>>1;
-      if(blocks[mid].getBoundingClientRect().top<100)lo=mid+1;
-      else hi=mid;
+// Keep estimates for distant scans. Only nearby scans retain parsed cards.
+const list=$("list"), mounted=new Map(), pending=new Set();
+let scans=[],allScans=[],frame=0,dirty=true,total=0,query="",cursor=0,searching=false;
+const collapsed=new Set(), expandedJson=new Set();
+const columns=()=>source==="furnidata"&&innerWidth>860?2:1;
+function cardModels(entries){
+  const familiesByKey=source==="external_texts"?families(entries):new Map();
+  const cards=[],bundles=new Map();
+  for(const e of entries){
+    const family=familiesByKey.get(e);
+    if(family){
+      if(!family.shown){cards.push({family});family.shown=true}
+      continue;
     }
-    const d=blocks[Math.max(0,lo-1)]?.dataset.day;
-    if(d&&d!==active)highlight(d);
-  });
-},{passive:true});
-
-async function more(){
-  const id=++generation;
-  const signal=controller.signal;
-  $("more").hidden=true;
-  const query=fold($("search").value.trim());
-  let found=0;
-  try{
-    let fetched=0;
-    while(pages.length&&found<40&&fetched<8){
-      const [time,path]=pages[0];
-      const paths=[path];
-      while(source==="external_texts"&&pages[paths.length]?.[0]===time)paths.push(pages[paths.length][1]);
-      const batches=[];
-      for(let i=0;i<paths.length;i+=4){
-        if(signal.aborted)return;
-        batches.push(...await Promise.all(paths.slice(i,i+4).map(p=>historyPage(p,signal))));
+    if(source==="productdata"&&productKind(e[0])==="Oda paketi"){
+      const sig=JSON.stringify([e[0].replace(/_(10c|d)$/i,""),e[1]?.name,e[1]?.description,e[2]?.name,e[2]?.description]);
+      if(!bundles.has(sig)){
+        const card={entry:e,items:[]};
+        bundles.set(sig,card);cards.push(card);
       }
-      fetched+=paths.length;
-      const entries=batches.flat().filter(entry=>{
-        const index=entry[1]===null?0:entry[2]===null?2:1;
-        return (!filter||types[index]===filter)&&(!query||fold(JSON.stringify(entry)).includes(query));
-      });
-      if(id!==generation)return;
-      pages.splice(0,paths.length);
-      const groups=source==="external_texts"?families(entries):new Map();
-      for(const entry of entries){
-        const [,before,after]=entry;
-        const index=before===null?0:after===null?2:1;
-        if(last!==time)begin(time);
-        const n=group.counts[index];
-        n.hidden=false;
-        n.dataset.total=Number(n.dataset.total||0)+1;
-        n.textContent=n.dataset.total+" "+types[index].toLocaleLowerCase("tr-TR");
-        const family=groups.get(entry);
-        if(family){
-          if(!family.shown){familyCard(family);family.shown=true;found++;}
-        }else if(source==="productdata"&&productKind(entry[0])==="Oda paketi"){
-          const base=entry[0].replace(/_(10c|d)$/i,"");
-          const sig=JSON.stringify([base,index,before?.name,before?.description,after?.name,after?.description]);
-          group.bundles??=new Map();
-          let bundle=group.bundles.get(sig);
-          if(!bundle){
-            const panel=row(entry,types[index]);
-            bundle={panel,items:[]};
-            group.bundles.set(sig,bundle);
-            found++;
-          }
-          bundle.items.push(entry);
-          if(bundle.items.length>1){
-            bundle.panel.rows=bundle.items;
-            bundle.panel.querySelector("code").replaceChildren();
-          }
-        }else{
-          row(entry,types[index]);found++;
+      bundles.get(sig).items.push(e);
+    }else cards.push({entry:e});
+  }
+  return cards;
+}
+function queueRender(){
+  if(!frame)frame=requestAnimationFrame(renderWindow);
+}
+const measure=new ResizeObserver(records=>{
+  for(const {target} of records){
+    if(!target.isConnected)continue;
+    const {scan,index}=target.unit;
+    const h=target.offsetHeight;
+    if(h&&scan.heights[index]!==h){scan.heights[index]=h;dirty=true}
+  }
+  if(dirty)renderWindow();
+});
+function indexAt(items,y){
+  let l=0,r=items.length;
+  while(l<r){
+    const m=(l+r)>>1;
+    if(items[m].top<=y)l=m+1;else r=m;
+  }
+  return Math.max(0,l-1);
+}
+function calculate(){
+  total=0;
+  for(const s of scans){
+    s.top=total;
+    s.shut=collapsed.has(s.id);
+    s.height=s.heights[-1]||44;
+    if(!s.shut){
+      if(s.cards){
+        s.lines=[];
+        for(let i=0;i<s.cards.length;i+=columns()){
+          s.lines.push({top:s.height,i});
+          s.height+=s.heights[i]||Math.min(900,110+(s.cards[i].family?.rows.length||0)*34);
         }
-      }
+        s.estimate=s.height;
+      }else s.height=s.estimate;
     }
-    if(!$("list").children.length)$("list").textContent=pages.length?"Yüklenen kayıtlarda eşleşme yok.":"Eşleşme bulunamadı.";
-    $("more").textContent=selected?"Bu günün devamını yükle":"Daha eski kayıtları yükle";
-    $("more").hidden=!pages.length;
-  }catch{
-    if(id!==generation)return;
-    $("more").textContent="Geçmiş yüklenemedi · Yeniden dene";
-    $("more").hidden=false;
+    total+=s.height+(s.shut?4:22);
+  }
+  list.style.height=total+"px";
+  dirty=false;
+}
+function releaseNode(node){
+  measure.unobserve(node);
+  artwork.release(node);
+  node.remove();
+}
+function makeNode(s,i){
+  const node=document.createElement("div");
+  node.unit={scan:s,index:i};
+  if(i===-1){
+    node.className="scanTitle";
+    const h=add(node,"button","","stamp");
+    h.type="button";
+    add(h,"time",date(s.time)+" · TSİ").dateTime=s.time;
+    const counts=add(h,"span","","scanCounts");
+    add(h,"span","","fold-icon").setAttribute("aria-hidden","true");
+    h.onclick=()=>{
+      if(collapsed.has(s.id))collapsed.delete(s.id);else collapsed.add(s.id);
+      dirty=true;renderWindow();
+    };
+    node.update=()=>{
+      h.setAttribute("aria-expanded",String(!s.shut));
+      if(node.counts===s.counts&&counts.childNodes.length)return;
+      node.counts=s.counts;counts.replaceChildren();
+      if(s.counts)s.counts.forEach((n,k)=>{
+        if(n)add(counts,"span",n+" "+types[k].toLocaleLowerCase("tr-TR"),"count").dataset.state=k;
+      });
+      else add(counts,"span",s.size+" kayıt");
+    };
+  }else if(i===-2){
+    node.className="scanWait";
+    if(s.error){
+      add(node,"button","Yüklenemedi · Yeniden dene").onclick=()=>{
+        s.error=false;queueRender();
+      };
+    }else node.textContent="Yükleniyor…";
+  }else{
+    node.className="scanLine "+source+(i===0?" first":"")+(i+columns()>=s.cards.length?" end":"");
+    group=node;
+    for(let j=i;j<Math.min(s.cards.length,i+columns());j++){
+      const card=s.cards[j];
+      if(card.family)familyCard(card.family);
+      else{
+        const e=card.entry;
+        const panel=row(e,types[e[1]===null?0:e[2]===null?2:1]);
+        if(card.items)panel.rows=card.items;
+      }
+      const details=node.lastElementChild.querySelector(".tech");
+      const id=s.id+"/"+j;
+      if(expandedJson.has(id))details.open=true;
+      details.addEventListener("toggle",()=>{
+        if(!details.isConnected)return;
+        if(details.open)expandedJson.add(id);else expandedJson.delete(id);
+      });
+    }
+    group=null;
+  }
+  if(i!==-2)measure.observe(node);
+  return node;
+}
+function keep(s,index,top,needed){
+  const key=s.id+":"+index+(index===-2&&s.error?"!":"");
+  let node=mounted.get(key);
+  if(!node){
+    node=makeNode(s,index);
+    mounted.set(key,node);
+    list.append(node);
+  }
+  node.update?.();
+  node.style.top=top+"px";
+  needed.add(key);
+}
+async function readScan(s,signal){
+  const entries=[];
+  for(let i=0;i<s.pages.length;i+=3){
+    signal.throwIfAborted();
+    const batch=await Promise.all(s.pages.slice(i,i+3).map(p=>historyPage(p,signal)));
+    for(const rows of batch)for(const e of rows){
+      const k=e[1]===null?0:e[2]===null?2:1;
+      if((!filter||types[k]===filter)&&(!query||fold(JSON.stringify(e)).includes(query)))entries.push(e);
+    }
+  }
+  return entries;
+}
+async function hydrate(s){
+  const request=s.request=new AbortController();
+  pending.add(s);
+  try{
+    const entries=await readScan(s,request.signal);
+    if(request.signal.aborted)return;
+    s.counts=[0,0,0];
+    for(const e of entries)s.counts[e[1]===null?0:e[2]===null?2:1]++;
+    s.cards=cardModels(entries);
+    dirty=true;
+  }catch{if(!request.signal.aborted)s.error=true}
+  finally{
+    if(s.request===request){pending.delete(s);s.request=null;queueRender()}
   }
 }
-function draw(){
+function cancelScan(s){
+  s.request?.abort();s.request=null;pending.delete(s);
+}
+const retained=new Set();
+function renderWindow(){
+  cancelAnimationFrame(frame);frame=0;
+  if(!scans.length)return;
+  const origin=list.getBoundingClientRect().top;
+  const priorScroll=scrollY;
+  let y=-origin;
+  if(dirty){
+    const anchor=scans[indexAt(scans,y+72)];
+    const line=anchor.lines?.[indexAt(anchor.lines,y+72-anchor.top)];
+    const inside=line&&!anchor.shut&&y+72>=anchor.top+line.top;
+    const old=anchor.top+(inside?line.top:0);
+    calculate();
+    const change=anchor.top+(inside&&!anchor.shut?(anchor.lines?.[Math.floor(line.i/columns())]?.top??line.top):0)-old;
+    if(change&&y>0)window.scrollTo(0,priorScroll+change);
+    y=-list.getBoundingClientRect().top;
+  }
+  const min=y-innerHeight*1.35,max=y+innerHeight*2.35;
+  const needed=new Set(), nearby=new Set(),loadable=[];
+  for(let j=indexAt(scans,min);j<scans.length&&scans[j].top<max;j++){
+    const s=scans[j];
+    if(s.top+90>=min)keep(s,-1,s.top,needed);
+    if(s.shut)continue;
+    nearby.add(s);
+    if(!s.cards){
+      if(!s.error&&!s.request)loadable.push(s);
+      keep(s,-2,Math.max(s.top+44,Math.min(y+80,s.top+s.height-32)),needed);
+      continue;
+    }
+    for(let k=indexAt(s.lines,min-s.top);k<s.lines.length;k++){
+      const line=s.lines[k];
+      if(s.top+line.top>=max)break;
+      keep(s,line.i,s.top+line.top,needed);
+    }
+  }
+  for(const [key,node] of mounted)if(!needed.has(key)){
+    releaseNode(node);mounted.delete(key);
+  }
+  for(const s of retained)if(!nearby.has(s)){
+    cancelScan(s);s.cards=null;s.lines=null;retained.delete(s);
+  }
+  for(const s of nearby)retained.add(s);
+  for(const s of loadable.sort((a,b)=>Math.abs(a.top-y)-Math.abs(b.top-y))){
+    if(pending.size>=3)break;
+    hydrate(s);
+  }
+  const d=scans[indexAt(scans,y+64)].day;
+  if(d!==active)highlight(d);
+  if(cursor<allScans.length&&max>=total&&!searching&&$("more").hidden)searchNext();
+}
+function clearWindow(){
+  for(const s of pending)cancelScan(s);
+  retained.clear();measure.disconnect();mounted.clear();
+  artwork.reset();list.replaceChildren();list.style.height="";
+  scans=[];searching=false;dirty=true;
+}
+async function searchNext(){
+  if(searching)return;
+  const signal=controller.signal;
+  searching=true;$("more").hidden=true;
+  try{
+    const end=Math.min(cursor+12,allScans.length);
+    const start=scans.length;
+    while(cursor<end&&scans.length-start<3){
+      const s=allScans[cursor];
+      const entries=await readScan(s,signal);
+      if(signal.aborted)return;
+      cursor++;
+      if(entries.length)scans.push(s);
+    }
+    if(!scans.length)list.textContent=cursor<allScans.length?"Bu aralıkta eşleşme yok.":"Eşleşme bulunamadı.";
+    else{
+      if(!start)list.replaceChildren();
+      dirty=true;queueRender();
+    }
+    if(cursor<allScans.length&&scans.length===start){
+      $("more").textContent="Daha eski kayıtlarda ara";$("more").hidden=false;
+    }
+  }catch{
+    if(!signal.aborted){$("more").textContent="Yeniden dene";$("more").hidden=false}
+  }finally{if(!signal.aborted)searching=false}
+}
+let prevY=0;
+const bar=$("quick"), narrow=matchMedia("(max-width:760px)");
+function syncBar(){
+  const y=scrollY;
+  if($("options").open)return;
+  bar.classList.toggle("shown",document.querySelector(".tools").getBoundingClientRect().bottom<8);
+  if(Math.abs(y-prevY)>5){
+    bar.classList.toggle("away",narrow.matches&&y>prevY&&y>380);
+    prevY=y;
+  }
+}
+function updateBar(){
+  controls("quickTabs",Object.entries(names),source,k=>{source=k;selected="";window.scrollTo(0,0)});
+  for(const [id,options,current] of [["quickHotel",Array.from($("hotels").children,b=>[b.dataset.key,b.textContent]),hotel],["quickSource",Object.entries(names),source]]){
+    const select=$(id);
+    select.replaceChildren();
+    for(const [k,v] of options)add(select,"option",v).value=k;
+    select.value=current;
+    select.onchange=()=>{
+      $(id==="quickSource"?"tabs":"hotels").querySelector('[data-key="'+select.value+'"]').click();
+      scrollTo(0,0);
+    };
+  }
+}
+$("goTop").onclick=()=>scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+const toolsPanel=document.querySelector(".tools"),options=$("options");
+const placeholder=document.createElement("div");
+function refreshSwitches(){for(const id of ["views","filters"])move($(id))}
+$("quickFind").onclick=()=>{
+  placeholder.style.height=$("historyLayout").offsetTop-toolsPanel.offsetTop+"px";
+  toolsPanel.before(placeholder);
+  options.append(toolsPanel);
+  options.showModal();
+  refreshSwitches();
+  $("search").focus({preventScroll:true});
+};
+$("applyOptions").onclick=()=>options.close();
+options.onkeydown=e=>{if(e.key==="Enter"&&e.target===$("search"))options.close()};
+options.onclose=()=>{
+  placeholder.replaceWith(toolsPanel);
+  refreshSwitches();
+  syncBar();
+};
+$("quickDate").onclick=()=>{
+  if(wide.matches){jump(days[0]);return}
+  $("sheet").showModal();highlight(active);
+};
+window.addEventListener("scroll",()=>{syncBar();queueRender()},{passive:true});
+let width=list.clientWidth;
+window.addEventListener("resize",()=>{
+  move($("quickTabs"));
+  if(width!==list.clientWidth){
+    width=list.clientWidth;
+    for(const s of scans){s.heights={};s.lines=null}
+    for(const node of mounted.values())releaseNode(node);
+    mounted.clear();dirty=true;
+  }
+  syncBar();queueRender();
+});
+
+function draw(preserve=false){
   if(!data)return;
+  const oldY=-list.getBoundingClientRect().top;
+  const anchor=preserve===true&&oldY>0?scans[indexAt(scans,oldY+72)]:null;
+  const measurements=anchor?new Map(scans.map(s=>[s.id,s])):null;
   controller?.abort();
   controller=new AbortController();
-  generation++;
+  clearWindow();
   controls("hotels",[...new Set(["TR","COM","Sandbox",...Object.keys(data)])].filter(k=>data[k]).map(k=>[k,k]),hotel,k=>hotel=k);
   controls("tabs",Object.entries(names),source,k=>source=k);
   controls("views",[["important","Önemli değişiklikler"],["all","Tüm değişiklikler"]],raw?"all":"important",k=>raw=k==="all");
   controls("filters",[["","Tümü"],...types.map(t=>[t,t])],filter,k=>filter=k);
-  artwork.reset();
-  $("list").replaceChildren();
+  updateBar();
+  syncBar();
   $("more").hidden=true;
   const base=data[hotel][source];
   const item=base && !raw?{...base,...feed[hotel]?.[source]}:base;
@@ -532,9 +755,23 @@ function draw(){
       "Önemli değişiklik yok. Teknik kayıtları görmek için Tüm değişiklikler’i seçin.":"Henüz değişiklik yok.";
     return;
   }
-  pages=visibleHistory.flatMap(g=>g.pages.map(p=>[g.time,p]));
-  last=null;
-  more();
+  query=fold($("search").value.trim());
+  allScans=visibleHistory.map(g=>({...g,id:context+"/"+g.time,day:dayKey(g.time),top:0,heights:{},estimate:44+Math.max(1,Math.ceil(g.size/columns()))*120}));
+  cursor=0;
+  if(filter||query){
+    if(oldY>0)scrollTo(0,scrollY-oldY-58);
+    list.textContent="Aranıyor…";searchNext();return;
+  }
+  scans=allScans;cursor=scans.length;
+  if(anchor)for(const s of scans){
+    const old=measurements.get(s.id);
+    if(old){s.heights=old.heights;s.estimate=old.estimate;s.counts=old.counts}
+  }
+  calculate();
+  const target=anchor&&scans.find(s=>s.id===anchor.id);
+  if(target)scrollTo(0,scrollY+list.getBoundingClientRect().top+target.top+oldY-anchor.top);
+  else if(oldY>0)scrollTo(0,scrollY+list.getBoundingClientRect().top-58);
+  renderWindow();
 }
 let checkedAt=0;
 async function load(){
@@ -548,7 +785,7 @@ async function load(){
       data=current;
       feed=summary;
       cache.clear();
-      draw();
+      draw(true);
     }
     const stamp=local?await get("local.json"):(await get("status.json"+version)).checked;
     $("check").textContent=stamp?date(stamp)+" TSİ":"Tarama eksik";
@@ -568,11 +805,10 @@ theme(localStorage.theme==="dark");
 $("theme").onclick=()=>theme(localStorage.theme!=="dark");
 $("refresh").onclick=load;
 $("search").oninput=()=>{clearTimeout(timer);timer=setTimeout(draw,200)};
-$("more").onclick=more;
+$("more").onclick=searchNext;
 function refreshIfStale(){
   if(!document.hidden && Date.now()-checkedAt>=120000)load();
 }
 document.addEventListener("visibilitychange",refreshIfStale);
 setInterval(refreshIfStale,30000);
 load();
-

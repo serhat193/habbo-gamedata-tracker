@@ -13,6 +13,15 @@
 </div>
 <nav class="wrap" id="tabs" aria-label="Veri kaynakları"></nav>
 </header>
+<div id="quick">
+<div class="wrap">
+<button id="goTop" aria-label="En üste dön" title="En üste dön">↑</button>
+<nav id="quickTabs" aria-label="Hızlı sekmeler"></nav>
+<select id="quickSource" aria-label="Veri kaynağı"></select>
+<select id="quickHotel" aria-label="Otel seç"></select>
+<button id="quickDate" aria-label="Tarih seç">Tarih</button>
+<button id="quickFind" title="Arama ve filtreler" aria-label="Arama ve filtreler"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+</div></div>
 <main class="wrap">
 <div class="heading"><h2>Değişiklik geçmişi</h2>
 <div class="status"><span>Son kontrol <span id="check">—</span></span>
@@ -30,11 +39,14 @@
 <button id="backAll">Tüm tarihler</button>
 <button id="newer" aria-label="Daha yeni gün">↑</button><button id="older" aria-label="Daha eski gün">↓</button>
 </div>
-<div id="list" aria-live="polite">Veriler yükleniyor…</div>
+<div id="list">Veriler yükleniyor…</div>
 <button id="more" hidden>Daha eski kayıtları yükle</button>
  </div></div>
 <dialog id="sheet" aria-label="Tarih seç"><button id="dismiss">Kapat</button></dialog>
+<dialog id="options" aria-label="Arama ve filtreler">
+<div class="optionsHead"><strong>Arama ve filtreler</strong><button id="applyOptions">Bitti</button></div>
+</dialog>
 <footer id="info"></footer>
 </main>
-<script src="art.js?v=C41993141A3A51AB"></script>
+<script src="art.js?v=5be75063916a70df"></script>
 <script src="app.js"></script></html>

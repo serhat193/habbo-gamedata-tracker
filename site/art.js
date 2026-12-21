@@ -149,5 +149,11 @@ const artwork=(()=>{
     slot.due=0;
     watch.observe(slot);
   }
-  return {mount,reset(){watch.disconnect();visible.clear()}};
+  function release(panel){
+    for(const slot of panel.querySelectorAll(".art")){
+      watch.unobserve(slot);
+      visible.delete(slot);
+    }
+  }
+  return {mount,release,reset(){watch.disconnect();visible.clear()}};
 })();
