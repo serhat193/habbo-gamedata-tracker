@@ -37,6 +37,12 @@ jobs:
             git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Gamedata güncellendi"
             git push origin HEAD:main
           fi
+          # Version the published assets without modifying the committed source.
+          for asset in style.css app.js; do
+            version=$(sha256sum "site/$asset" | cut -c1-16)
+            sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" site/index.html
+            grep -Fq "$asset?v=$version" site/index.html
+          done
           sha256sum site/index.json site/index.html site/app.js site/style.css > site/version.txt
           if [[ "$GITHUB_EVENT_NAME" != schedule ]] || ! curl -fsS --max-time 20 "https://serhat193.github.io/habbo-gamedata-tracker/version.txt" | cmp -s site/version.txt -; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
