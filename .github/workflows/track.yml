@@ -50,6 +50,7 @@ jobs:
       - run: python3 -m unittest
       - id: scan
         run: |
+          cp site/index.json "$RUNNER_TEMP/before.json"
           python3 tracker.py || echo "partial=true" >> "$GITHUB_OUTPUT"
           test -s site/index.json
           git add state site
@@ -87,5 +88,12 @@ jobs:
             sleep 10
           done
           exit 1
+      - name: Discord bildirimleri
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_TR: ${{ secrets.DISCORD_WEBHOOK_TR }}
+          DISCORD_WEBHOOK_COM: ${{ secrets.DISCORD_WEBHOOK_COM }}
+          DISCORD_WEBHOOK_SANDBOX: ${{ secrets.DISCORD_WEBHOOK_SANDBOX }}
+        run: python3 notify.py "$RUNNER_TEMP/before.json"
       - if: steps.scan.outputs.partial == 'true'
         run: exit 1

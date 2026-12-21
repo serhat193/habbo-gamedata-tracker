@@ -1,0 +1,19 @@
+name: Discord bağlantı testi
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test messages
+        env:
+          DISCORD_WEBHOOK_TR: ${{ secrets.DISCORD_WEBHOOK_TR }}
+          DISCORD_WEBHOOK_COM: ${{ secrets.DISCORD_WEBHOOK_COM }}
+          DISCORD_WEBHOOK_SANDBOX: ${{ secrets.DISCORD_WEBHOOK_SANDBOX }}
+        run: python3 notify.py --test

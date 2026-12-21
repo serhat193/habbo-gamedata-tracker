@@ -6,6 +6,9 @@ const fold=s=>s.toLowerCase().replaceAll("ı","i").replaceAll("i̇","i");
 const value=v=>v===undefined?"(alan yok)":typeof v==="string"?v||"(boş)":JSON.stringify(v,null,2);
 const date=v=>v?new Date(v).toLocaleString("tr-TR",{timeZone:"Europe/Istanbul",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—";
 let hotel="TR",source="external_texts",filter="",data,pages,last,group,generation=0,timer;
+const params=new URLSearchParams(location.search);
+if(Object.hasOwn(names,params.get("source")))source=params.get("source");
+if(["TR","COM","Sandbox"].includes(params.get("hotel")))hotel=params.get("hotel");
 function add(parent,tag,content="",cls=""){
   const el=document.createElement(tag);
   el.textContent=content;
@@ -34,6 +37,7 @@ function controls(id,options,current,select){
       b.onclick=()=>{
         if(b.matches('[aria-pressed=true]'))return;
         select(key);
+        if(id!=="filters")history.replaceState(null,"","?"+new URLSearchParams({hotel,source}));
         draw();
         if(id==="tabs")b.scrollIntoView({inline:"nearest",block:"nearest"});
       };
