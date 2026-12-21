@@ -2,3 +2,4 @@ __pycache__/
 site/local.json
 *.tmp
 samples/
+/Demo.cmd

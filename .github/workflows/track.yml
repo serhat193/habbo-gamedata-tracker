@@ -51,6 +51,8 @@ jobs:
       - id: scan
         run: |
           cp site/index.json "$RUNNER_TEMP/before.json"
+          python3 important.py
+          cp site/important.json "$RUNNER_TEMP/important-before.json"
           if python3 tracker.py; then
             date -u '+{"checked":"%Y-%m-%dT%H:%M:%SZ"}' > "$RUNNER_TEMP/status.json"
           else
@@ -95,6 +97,6 @@ jobs:
           DISCORD_WEBHOOK_TR: ${{ secrets.DISCORD_WEBHOOK_TR }}
           DISCORD_WEBHOOK_COM: ${{ secrets.DISCORD_WEBHOOK_COM }}
           DISCORD_WEBHOOK_SANDBOX: ${{ secrets.DISCORD_WEBHOOK_SANDBOX }}
-        run: python3 notify.py "$RUNNER_TEMP/before.json"
+        run: python3 notify.py "$RUNNER_TEMP/before.json" "$RUNNER_TEMP/important-before.json"
       - if: steps.scan.outputs.partial == 'true'
         run: exit 1

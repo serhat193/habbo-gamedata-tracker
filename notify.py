@@ -33,7 +33,7 @@ def kind(row):
 
 
 def priority(source, row):
-    key, old, new = row
+    key, old, new = row[:3]
     if source == "external_texts":
         if key.startswith("badge_"):
             return 0
@@ -53,7 +53,18 @@ def clean(text, limit=115):
 
 
 def preview(source, row):
-    key, old, new = row
+    key, old, new = row[:3]
+    if len(row) == 4:
+        info = row[3]
+        lines = []
+        for field in info["keys"]:
+            a,b = (old or {}).get(field), (new or {}).get(field)
+            if a == b:
+                continue
+            for sign, val in [("-", a), ("+", b)]:
+                if val is not None:
+                    lines.append(sign+" "+clean(val, 80))
+        return "  "+clean(info["label"]+" · "+info["code"],55)+"\n"+"\n".join(lines[:4])
     if source == "external_variables":
         if key.startswith("landing.view.dynamic.slot.") and isinstance(new or old, str):
             before = (old or "").split(";") if isinstance(old, str) else []
@@ -133,6 +144,9 @@ def main(test=False):
     if not test:
         previous = json.loads(Path(sys.argv[1]).read_text("utf8"))
         current = json.loads(Path("site/index.json").read_text("utf8"))
+        for data, path in [(previous, sys.argv[2]), (current, "site/important.json")]:
+            for hotel, sources in json.loads(Path(path).read_text("utf8")).items():
+                data[hotel].update(sources)
     channels = set()
     failed = False
     for hotel in HOTELS:

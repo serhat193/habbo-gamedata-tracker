@@ -7,6 +7,7 @@ const value=v=>v===undefined?"(alan yok)":typeof v==="string"?v||"(boş)":JSON.s
 const date=v=>v?new Date(v).toLocaleString("tr-TR",{timeZone:"Europe/Istanbul",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—";
 let hotel="TR",source="external_texts",filter="",data,pages,last,group,generation=0,timer;
 const params=new URLSearchParams(location.search);
+let raw=params.get("view")==="all",feed={};
 if(Object.hasOwn(names,params.get("source")))source=params.get("source");
 if(["TR","COM","Sandbox"].includes(params.get("hotel")))hotel=params.get("hotel");
 function add(parent,tag,content="",cls=""){
@@ -37,7 +38,7 @@ function controls(id,options,current,select){
       b.onclick=()=>{
         if(b.matches('[aria-pressed=true]'))return;
         select(key);
-        if(id!=="filters")history.replaceState(null,"","?"+new URLSearchParams({hotel,source}));
+        if(id!=="filters")history.replaceState(null,"","?"+new URLSearchParams({hotel,source,...(raw?{view:"all"}:{})}));
         draw();
         if(id==="tabs")b.scrollIntoView({inline:"nearest",block:"nearest"});
       };
@@ -46,7 +47,7 @@ function controls(id,options,current,select){
   for(const b of bar.children)b.setAttribute("aria-pressed",b.dataset.key===current);
   move(bar);
 }
-window.addEventListener("resize",()=>["hotels","tabs","filters"].forEach(id=>move($(id))));
+window.addEventListener("resize",()=>["hotels","tabs","filters","views"].forEach(id=>move($(id))));
 function details(body,obj,label="Kayıt ayrıntıları"){
   const d=add(body,"details");
   add(d,"summary",label);
@@ -91,7 +92,28 @@ function variable(body,key,v,old,state){
   }
   return false;
 }
-function row(key,old,next,type){
+function showGroup(body,old,next,meta){
+  const labels={desc:"Açıklama",hint:"İpucu",completed:"Tamamlanınca",chaininfo:"Açıklama"};
+  add(body,"small",meta.label+" · "+meta.code,"kind");
+  const fields=["name","chaincaption","desc","chaininfo","hint","completed"];
+  const keys={};
+  for(const field of fields){
+    const a=old?.[field], b=next?.[field];
+    if(a===undefined&&b===undefined)continue;
+    keys[meta.keys[field]]={eski:a,yeni:b};
+    if(field==="chaininfo"&&a===old?.chaincaption&&b===next?.chaincaption)continue;
+    const line=add(body,"div","","field");
+    if(labels[field])add(line,"span",labels[field]+"  ","field-label");
+    const cls=labels[field]?"":"main ";
+    if(value(a)===value(b))add(line,"span",value(b),cls);
+    else{
+      if(b!==undefined)add(line,"span",value(b),cls+"added");
+      if(a!==undefined)add(line,"span",value(a),cls+"removed");
+    }
+  }
+  details(body,keys,"Teknik ayrıntılar");
+}
+function row(key,old,next,type,meta){
   const article=add(group,"article");
   const obj=next??old;
   const state=types.indexOf(type);
@@ -129,7 +151,9 @@ function row(key,old,next,type){
     }
   }
   const body=add(article,"div","","body");
-  if(source==="external_texts"||source==="external_variables"){
+  if(meta){
+    showGroup(body,old,next,meta);
+  }else if(source==="external_texts"||source==="external_variables"){
     if(source!=="external_variables"||!variable(body,key,obj,old,state)){
       add(body,"div",value(obj),"main "+(state===2?"removed":"added"));
       if(state===1)add(body,"div",value(old),"main removed");
@@ -141,6 +165,10 @@ function row(key,old,next,type){
     if(source==="furnidata")add(body,"small",obj.classname+" · ID "+obj.id+" · Rev "+obj.revision);
     else if(obj.name)add(body,"small",key);
     if(state===1){
+      if(source==="furnidata"&&old.offerid!==next.offerid){
+        const msg=next.offerid===-1?"Teklif bağlantısı kaldırıldı":old.offerid===-1?"Yeni teklif tanımlandı":"Teklif numarası değişti";
+        add(body,"div",msg,"offer");
+      }
       for(const k of new Set([...Object.keys(old),...Object.keys(next)])){
         const a=value(Object.hasOwn(old,k)?old[k]:undefined),b=value(Object.hasOwn(next,k)?next[k]:undefined);
         if(a===b)continue;
@@ -183,7 +211,7 @@ async function more(){
         n.hidden=false;
         n.textContent=["+","↔","−"][index]+(Number(n.dataset.total||0)+1);
         n.dataset.total=n.textContent.slice(1);
-        row(...entry,types[index]);found++;
+        row(entry[0],before,after,types[index],entry[3]);found++;
       }
     }
     if(!$("list").children.length)$("list").textContent="Eşleşme bulunamadı.";
@@ -200,12 +228,18 @@ function draw(){
   generation++;
   controls("hotels",[...new Set(["TR","COM","Sandbox",...Object.keys(data)])].filter(k=>data[k]).map(k=>[k,k]),hotel,k=>hotel=k);
   controls("tabs",Object.entries(names),source,k=>source=k);
+  controls("views",[["important","Önemli değişiklikler"],["all","Tüm değişiklikler"]],raw?"all":"important",k=>raw=k==="all");
   controls("filters",[["","Tümü"],...types.map(t=>[t,t])],filter,k=>filter=k);
   $("list").replaceChildren();
   $("more").hidden=true;
-  const item=data[hotel][source];
+  const base=data[hotel][source];
+  const item=base && !raw?{...base,...feed[hotel]?.[source]}:base;
   $("info").textContent=item?[item.count.toLocaleString("tr-TR")+" kayıt","Son değişiklik "+date(item.history[0]?.time),"Takip başlangıcı "+date(item.since),"Hash "+item.hash].join("   ·   "):"";
-  if(!item?.history.length){$("list").textContent=item?"Henüz değişiklik yok.":"Kaynak bekleniyor.";return}
+  if(!item?.history.length){
+    $("list").textContent=!item?"Kaynak bekleniyor.":base.history.length?
+      "Önemli değişiklik yok. Teknik kayıtları görmek için Tüm değişiklikler’i seçin.":"Henüz değişiklik yok.";
+    return;
+  }
   pages=item.history.flatMap(g=>g.pages.map(p=>[g.time,p]));
   last=null;
   more();
@@ -217,9 +251,10 @@ async function load(){
   try{
     const local=["127.0.0.1","localhost"].includes(location.hostname);
     const version=local?"":"?v="+Math.floor(Date.now()/60000);
-    const current=await get("index.json"+version);
-    if(!data||JSON.stringify(data)!==JSON.stringify(current)){
+    const [current,summary]=await Promise.all([get("index.json"+version),get("important.json"+version)]);
+    if(!data||JSON.stringify(data)!==JSON.stringify(current)||JSON.stringify(feed)!==JSON.stringify(summary)){
       data=current;
+      feed=summary;
       draw();
     }
     const stamp=local?await get("local.json"):(await get("status.json"+version)).checked;

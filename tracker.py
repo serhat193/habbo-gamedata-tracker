@@ -134,6 +134,7 @@ def scan():
     index = SITE / "index.json"
     data = read(index) if index.exists() else {}
     errors = []
+    successful = set()
     def hotel_scan(hotel):
         current = data.setdefault(hotel, {})
         try:
@@ -145,12 +146,15 @@ def scan():
         for source in PARSERS:
             try:
                 current[source] = update(hotel, source, available[source], current.get(source, {}), stamp)
+                successful.add((hotel, source))
             except Exception as exc:
                 errors.append((hotel, source, str(exc)))
 
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(hotel_scan, HOTELS))
     save(index, data)
+    import important
+    important.update(data, stamp, successful)
     for error in errors:
         print("ERROR", ascii(error))
     if not os.getenv("GITHUB_ACTIONS") and not errors:

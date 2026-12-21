@@ -34,3 +34,9 @@ Gamedata timer (timer.yml), gamedata-timer ortamının 5 dakikalık bekleme kura
 Actions sayfasında zamanlayıcının waiting durumunda olması normaldir. Otomatik taramalar workflow_dispatch olarak görünür. Son kontrol saati yalnızca başarıyla tamamlanan Gamedata taramasından alınır. Site açıkken kontrol bilgisi yaklaşık iki dakikada bir yenilenir.
 
 Ana dala kod gönderildiğinde ve saatlik yedek zamanlama çalıştığında recover adımı aktif zamanlayıcı yoksa yeni bir tane başlatır. İki iş akışını da durdurmak için Actions üzerinden ikisini de devre dışı bırak ve bekleyen çalışmayı iptal et. Sadece elle tarama için Gamedata → Run workflow kullan. Bekleyen zamanlayıcı yoksa Gamedata timer → Run workflow ile tekrar başlatabilirsin.
+
+## Önemli değişiklikler
+
+Ana görünüm ve Discord aynı filtrelenmiş geçmişi kullanır. Tüm değişiklikler görünümü site/history altındaki ham kayıtları gösterir. Teknik kaynak bağlantıları important.py içindeki TECH listesiyle ayrılır. Furnidata için her mobi türü ve ID bazında offerid, bcofferid, bc ve buyout birlikte değerlendirilir. İlk değişim ve yeni bir değer hemen gösterilir. Bir önceki duruma dönüş ancak üç başarılı kaynak kontrolünde doğrulanır. Aradaki başarısız kontroller sayılmaz. İlk kurulumda yalnızca kaydedilmiş geçmiş taramalar kullanılabilir.
+
+External Texts içinde rozetler kodlarına, görev ve zincirler ortak anahtarlarına göre gruplanır. Geçmişteki alanlar güncel referanstan geriye gidilerek tamamlanır. site/important.json, site/important ve state/filter.json birlikte saklanır. Doğrulama bekleyen bir kayıt, kaynak hash değeri sabit olsa bile üçüncü başarılı kontrolde bildirilebilir. Discord için tarama öncesi ve sonrası özetler karşılaştırılır.

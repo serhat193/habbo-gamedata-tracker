@@ -103,3 +103,12 @@ article,.furnidata article{padding:12px;gap:8px;position:relative}
 .external_texts article{display:grid;grid-template-columns:40px minmax(0,1fr) auto}
 .external_texts .body{grid-column:2}
 .badge-image{grid-column:1;width:40px;height:40px;object-fit:contain;image-rendering:pixelated;align-self:center}
+.tools{flex-wrap:wrap}
+.tools label{flex:1;min-width:168px;max-width:320px}
+.external_texts .kind{font:500 12px/1.5 "Segoe UI",sans-serif;color:var(--sub);margin:0 0 4px}
+.field{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin-block:4px;font-size:15px}
+.field:has(.field-label){grid-template-columns:112px minmax(0,1fr)}
+.field-label{color:var(--sub);font-size:13px;padding-top:2px;grid-row:1/3}
+.offer{font-weight:550;margin-top:8px}
+@media(max-width:920px){.tools label{max-width:none;flex-basis:100%}}
+@media(max-width:700px){#views{width:100%}.field:has(.field-label){grid-template-columns:minmax(0,1fr)}.field-label{grid-row:auto}}
