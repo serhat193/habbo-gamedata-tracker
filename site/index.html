@@ -1,23 +1,27 @@
 <!doctype html>
-<html lang="tr">
-<meta charset="utf-8">
+<html lang="tr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Habbo Gamedata Tracker</title>
+<title>Gamedata Tracker</title>
 <link rel="stylesheet" href="style.css">
-<header><div class="wrap bar">
-<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#5354df"/><path d="M7 12 18 6 29 12 18 18Z M7 15 17 21V31L7 25Z" fill="white"/><path d="M29 15 19 21V31L29 25Z" fill="#a9caff"/></svg>
-<h1>Habbo <span>Gamedata Tracker</span></h1>
-<div id="hotels"></div><button id="theme" aria-label="Temayı değiştir">☾</button>
-</div></header>
+<header>
+<div class="bar wrap">
+<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M7 10h17M7 16h12M7 22h7" stroke="white" stroke-width="3"/></svg>
+<h1>Gamedata Tracker</h1>
+<div id="hotels" class="switch" role="group" aria-label="Otel"></div>
+<button id="theme" aria-label="Temayı değiştir" title="Temayı değiştir"></button>
+</div>
+<nav class="wrap" id="tabs" aria-label="Veri kaynakları"></nav>
+</header>
 <main class="wrap">
-<div class="status"><span>Son başarılı kontrol <b id="check">—</b></span><span>Son değişiklik <b id="latest">—</b></span><button id="refresh">↻ Yenile</button></div>
-<nav id="tabs"></nav>
-<section>
-<div class="tools"><h2>Değişiklik geçmişi</h2><input id="search" type="search" aria-label="Geçmişte ara" placeholder="Ad, ID veya değer ara…"><select id="filter" aria-label="Değişiklik türü"><option value="">Tüm işlemler</option><option>Eklenen</option><option>Silinen</option><option>Değiştirilen</option></select></div>
+<div class="heading"><h2>Değişiklik geçmişi</h2>
+<div class="status"><span>Son kontrol <span id="check">—</span></span>
+<button id="refresh" title="Yayımlanan verileri yenile" aria-label="Yenile"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button></div></div>
+<div class="tools">
+<div id="filters" class="switch" role="group" aria-label="İşlem türü"></div>
+<label><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="search" type="search" placeholder="Geçmişte ara" aria-label="Geçmişte ara"></label>
+</div>
 <div id="list" aria-live="polite">Veriler yükleniyor…</div>
 <button id="more" hidden>Daha eski kayıtları yükle</button>
-</section>
 <footer id="info"></footer>
 </main>
-<script src="app.js"></script>
-</html>
+<script src="app.js"></script></html>
