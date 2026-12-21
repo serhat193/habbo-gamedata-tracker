@@ -48,11 +48,6 @@ function controls(id,options,current,select){
   move(bar);
 }
 window.addEventListener("resize",()=>["hotels","tabs","filters","views"].forEach(id=>move($(id))));
-function details(body,obj,label="Kayıt ayrıntıları"){
-  const d=add(body,"details");
-  add(d,"summary",label);
-  add(d,"code",value(obj));
-}
 function variable(body,key,v,old,state){
   if(typeof v!=="string")return false;
   if(/^landing\.view\.dynamic\.slot\.\d+\.conf$/.test(key)){
@@ -74,8 +69,7 @@ function variable(body,key,v,old,state){
       add(line,"span",d+"."+m+"."+y+"  "+t);
       add(line,"b",code);
     }
-    details(body,v,"Ham değeri göster");
-    if(state===1)details(body,old,"Eski ham değeri göster");
+
     return true;
   }
   const path=v.match(/\$\{image\.library\.url\}([\w/-]+\.(?:png|gif|jpe?g|webp))(?=;|$)/i);
@@ -87,97 +81,137 @@ function variable(body,key,v,old,state){
     if(state===1){
       add(body,"div",v,"added");
       add(body,"div",value(old),"removed");
-    }else details(body,v,"Ham değeri göster");
+    }
     return true;
   }
   return false;
 }
+function displayValue(input){
+  const text=value(input);
+  if(typeof input==="string"&&!input.trim())return "—";
+  return /^[.·…!?-]{1,3}$/.test(text.trim())?"“"+text+"”":text;
+}
+function compare(parent,a,b,main=false){
+  const cls=main?"main ":"";
+  if(value(a)===value(b)){
+    add(parent,"div",displayValue(b),cls+"unchanged");
+    return;
+  }
+  const both=a!=null&&b!=null;
+  for(const [v,style,mark,label] of [[a,"removed","−","Eski"],[b,"added","+","Yeni"]]){
+    if(v==null)continue;
+    const line=add(parent,"div","",cls+style+(both?" difference":""));
+    if(both){
+      const sign=add(line,"span",mark,"sign");
+      sign.setAttribute("aria-label",label);
+    }
+    add(line,"span",displayValue(v));
+  }
+}
+function technical(body,key,obj){
+  const panel=add(body,"details","","tech");
+  const summary=add(panel,"summary");
+  add(summary,"span",key);
+  summary.title="Teknik ayrıntılar";
+  add(panel,"code",value(obj));
+}
 function showGroup(body,old,next,meta){
   const labels={desc:"Açıklama",hint:"İpucu",completed:"Tamamlanınca",chaininfo:"Açıklama"};
-  add(body,"small",meta.label+" · "+meta.code,"kind");
-  const fields=["name","chaincaption","desc","chaininfo","hint","completed"];
   const keys={};
-  for(const field of fields){
+  for(const field of ["name","chaincaption","desc","chaininfo","hint","completed"]){
     const a=old?.[field], b=next?.[field];
     if(a===undefined&&b===undefined)continue;
     keys[meta.keys[field]]={eski:a,yeni:b};
-    if(field==="chaininfo"&&a===old?.chaincaption&&b===next?.chaincaption)continue;
-    const line=add(body,"div","","field");
-    if(labels[field])add(line,"span",labels[field]+"  ","field-label");
-    const cls=labels[field]?"":"main ";
-    if(value(a)===value(b))add(line,"span",value(b),cls);
-    else{
-      if(b!==undefined)add(line,"span",value(b),cls+"added");
-      if(a!==undefined)add(line,"span",value(a),cls+"removed");
-    }
+    const line=add(body,"div","","pair grouped");
+    add(line,"span",labels[field]||"Ad","caption");
+    compare(add(line,"div"),a,b,!labels[field]);
   }
-  details(body,keys,"Teknik ayrıntılar");
+  technical(body,meta.code,keys);
+}
+function productKind(key){
+  if(/roomdeal/i.test(key))return "Oda paketi";
+  if(/_bd$/i.test(key))return "Olası özel teklif";
+  return "Ürün";
 }
 function row(key,old,next,type,meta){
   const article=add(group,"article");
   const obj=next??old;
   const state=types.indexOf(type);
   article.dataset.state=state;
-  const badge=source==="external_texts" && key.match(/^badge_(?:name|desc)_([A-Za-z0-9_-]+)$/);
-  if(badge){
-    const img=new Image();
-    img.alt="";
-    img.className="badge-image";
-    img.loading="lazy";
-    const code=badge[1];
-    const variants=[code];
-    if(code.startsWith("ACH_")&&!/\d$/.test(code))variants.push(code+"1");
-    const candidates=variants.flatMap(id=>[id+".png",id+".gif"]);
-    function tryImage(){
-      const file=candidates.shift();
-      if(!file){img.remove();return}
-      img.title=file.startsWith(code+".")?code:code+" · 1. seviye örneği";
-      img.src="https://images.habbo.com/c_images/album1584/"+file;
-    }
-    img.onerror=tryImage;
-    tryImage();
-    article.append(img);
-  }
-  if(source==="furnidata"){
-    const icon=add(article,"span","","icon");
-    icon.innerHTML='<svg viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M8 4.5l9 5V14"/></svg>';
-    if(obj.classname){
-      const img=new Image();
-      img.alt="";img.loading="lazy";
-      img.onload=()=>icon.firstChild.remove();
-      img.onerror=()=>img.remove();
-      img.src="https://images.habbo.com/dcr/hof_furni/"+encodeURIComponent(obj.revision)+"/"+encodeURIComponent(obj.classname.replaceAll("*","_"))+"_icon.png";
-      icon.append(img);
-    }
-  }
+  const kind=meta?.label||(source==="external_texts"?
+    key.startsWith("badge_")?"Rozet":key.startsWith("quests.")?
+    key.includes(".chain")?"Görev zinciri":"Görev":"Oyun metni":
+    ({furnidata:"Mobi",external_variables:"Oyun ayarı",productdata:productKind(key),figurepartlist_json:"Figür"})[source]);
+  artwork.mount(article,key,obj,source,kind+" · "+(meta?.code||obj.classname||key));
+  const head=add(article,"div","","rowhead");
+  add(head,"span",kind,"kind");
+  add(head,"span",type,"tag");
   const body=add(article,"div","","body");
-  if(meta){
-    showGroup(body,old,next,meta);
-  }else if(source==="external_texts"||source==="external_variables"){
+  if(meta)showGroup(body,old,next,meta);
+  else if(source==="external_texts"||source==="external_variables"){
     if(source!=="external_variables"||!variable(body,key,obj,old,state)){
-      add(body,"div",value(obj),"main "+(state===2?"removed":"added"));
-      if(state===1)add(body,"div",value(old),"main removed");
+      if(source==="external_texts"){
+        const line=add(body,"div","","pair grouped");
+        add(line,"span","Metin","caption");
+        compare(add(line,"div"),old,next,true);
+      }else compare(body,old,next,true);
     }
-    add(body,"small",key);
+    technical(body,key,{eski:old,yeni:next});
+  }else if(source==="productdata"){
+    const title=item=>item?(item.name?.trim()||key):undefined;
+    compare(body,title(old),title(next),true);
+    const desc=item=>{
+      const text=item?.description?.trim();
+      return text===key+" desc"?undefined:text||undefined;
+    };
+    const a=desc(old),b=desc(next);
+    if(a||b){
+      const line=add(body,"div","","pair grouped");
+      add(line,"span","Açıklama","caption");
+      compare(add(line,"div"),a,b);
+    }
+    technical(body,key,{eski:old,yeni:next});
+    return body.querySelector(".tech");
+  }else if(source==="furnidata"){
+    const labels={name:"Ad",description:"Açıklama",revision:"Revizyon",buyout:"Satın alınabilirlik",offerid:"Teklif ID",bc:"BC",bcofferid:"BC Teklif ID"};
+    const description=item=>{
+      const text=item?.description?.trim();
+      return text && text!==(item.classname||key).split("*")[0]+" desc"?text:undefined;
+    };
+    const fields=new Set(["name","description"]);
+    if(state===1)for(const k of [...Object.keys(old),...Object.keys(next)])fields.add(k);
+    for(const k of fields){
+      let a=old?.[k],b=next?.[k];
+      if(k==="name"){
+        if(old)a=a||old.classname||key;
+        if(next)b=b||next.classname||key;
+      }else if(k==="description"){
+        a=description(old);b=description(next);
+        if(!a&&!b)continue;
+      }else if(value(a)===value(b))continue;
+      const line=add(body,"div","","pair grouped");
+      add(line,"span",Object.hasOwn(labels,k)?labels[k]:k,"caption");
+      compare(add(line,"div"),a,b,k==="name");
+    }
+    if(state===1&&old.offerid!==next.offerid){
+      add(body,"div",next.offerid===-1?"Teklif bağlantısı kaldırıldı":old.offerid===-1?"Yeni teklif tanımlandı":"Teklif numarası değişti","offer");
+    }
+    technical(body,[obj.classname,"ID "+obj.id,"Rev "+obj.revision].filter(Boolean).join(" · "),{eski:old,yeni:next});
   }else{
-    add(body,"strong",obj.name||obj.classname||key);
+    add(body,"strong",obj.name||obj.classname||key,state===0?"added":state===2?"removed":"");
     if(obj.description)add(body,"div",obj.description,"desc");
-    if(source==="furnidata")add(body,"small",obj.classname+" · ID "+obj.id+" · Rev "+obj.revision);
-    else if(obj.name)add(body,"small",key);
     if(state===1){
-      if(source==="furnidata"&&old.offerid!==next.offerid){
-        const msg=next.offerid===-1?"Teklif bağlantısı kaldırıldı":old.offerid===-1?"Yeni teklif tanımlandı":"Teklif numarası değişti";
-        add(body,"div",msg,"offer");
-      }
       for(const k of new Set([...Object.keys(old),...Object.keys(next)])){
         const a=value(Object.hasOwn(old,k)?old[k]:undefined),b=value(Object.hasOwn(next,k)?next[k]:undefined);
         if(a===b)continue;
-        const line=add(body,"div",k+"  ","diff");
-        add(line,"span",a,"old");add(line,"span"," → "+b,"new");
+        const line=add(body,"div","","pair");
+        add(line,"span",k,"caption");
+        const diff=add(line,"div");
+        add(diff,"span",a,"removed");add(diff,"span"," → ");add(diff,"span",b,"added");
       }
-    }else details(body,obj);
+    }
+    technical(body,key,{eski:old,yeni:next});
   }
-  add(article,"span",type,"tag");
 }
 function begin(time){
   const block=add($("list"),"section");
@@ -209,9 +243,27 @@ async function more(){
         if(last!==time)begin(time);
         const n=group.counts[index];
         n.hidden=false;
-        n.textContent=["+","↔","−"][index]+(Number(n.dataset.total||0)+1);
-        n.dataset.total=n.textContent.slice(1);
-        row(entry[0],before,after,types[index],entry[3]);found++;
+        n.dataset.total=Number(n.dataset.total||0)+1;
+        n.textContent=n.dataset.total+" "+types[index].toLocaleLowerCase("tr-TR");
+        if(source==="productdata"&&productKind(entry[0])==="Oda paketi"){
+          const base=entry[0].replace(/_(10c|d)$/i,"");
+          const sig=JSON.stringify([base,index,before?.name,before?.description,after?.name,after?.description]);
+          group.bundles??=new Map();
+          let bundle=group.bundles.get(sig);
+          if(!bundle){
+            const panel=row(entry[0],before,after,types[index]);
+            bundle={panel,items:[]};
+            group.bundles.set(sig,bundle);
+            found++;
+          }
+          bundle.items.push({kod:entry[0],eski:before,yeni:after});
+          if(bundle.items.length>1){
+            bundle.panel.querySelector("summary span").textContent=base+" · "+bundle.items.length+" varyant";
+            bundle.panel.querySelector("code").textContent=value(bundle.items);
+          }
+        }else{
+          row(entry[0],before,after,types[index],entry[3]);found++;
+        }
       }
     }
     if(!$("list").children.length)$("list").textContent="Eşleşme bulunamadı.";
@@ -230,6 +282,7 @@ function draw(){
   controls("tabs",Object.entries(names),source,k=>source=k);
   controls("views",[["important","Önemli değişiklikler"],["all","Tüm değişiklikler"]],raw?"all":"important",k=>raw=k==="all");
   controls("filters",[["","Tümü"],...types.map(t=>[t,t])],filter,k=>filter=k);
+  artwork.reset();
   $("list").replaceChildren();
   $("more").hidden=true;
   const base=data[hotel][source];
