@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Imager · Mobi testi</title>
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="viewer.css?v=b59ce2432437e88f">
+<style>
+main{width:100%}
+body{background:var(--bg);color:var(--text)}
+#stage{background-color:var(--surface);background-image:radial-gradient(var(--line) 1px,transparent 1px)}
+#stage{display:grid;place-items:center;min-height:0;height:clamp(140px,25dvh,210px);border-bottom:1px solid var(--line)}
+#picture{display:grid;place-items:center;color:var(--soft);width:100%;user-select:none;-webkit-touch-callout:none}
+#image{max-width:90%;max-height:clamp(130px,22dvh,190px);object-fit:contain;image-rendering:pixelated;pointer-events:none;-webkit-user-drag:none}
+footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid var(--line)}
+#props{padding:16px 20px}
+#props h2{margin-bottom:15px;font-size:16px}
+.properties{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 32px}
+.properties dl{margin:0;min-width:0}
+.properties h3{color:var(--accent);font-size:13px;margin-bottom:7px}
+.prop{display:grid;grid-template-columns:fit-content(45%) minmax(0,1fr);align-items:baseline;gap:12px;border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+.prop dt{color:var(--soft);font-size:13px}
+.prop dd{margin:0;text-align:right;font-size:14px}
+.prop dd.empty{color:var(--soft);font-weight:300}
+@media(max-width:680px){.properties{grid-template-columns:minmax(0,1fr);gap:16px}}
+
+@media(max-width:800px){#props{padding:14px}#stage{height:150px}}
+</style>
+<main>
+<div id="stage"><div id="picture"><span id="loading">Görsel yükleniyor…</span><img id="image" draggable="false" hidden></div></div>
+<div id="props" hidden></div>
+<footer lang="en">Not affiliated with or endorsed by Sulake / Habbo.</footer>
+</main>
+<script src="imager.js?v=5482603de0ecacc2"></script>
+</html>

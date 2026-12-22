@@ -159,6 +159,101 @@ function technical(body,obj){
   });
   return panel;
 }
+const dictionary={
+  "prefixes": {
+    "badge_name_": "Rozet",
+    "badge_desc_": "Rozet",
+    "quests.": "Görev",
+    "landing.view.": "Ana sayfa",
+    "featured.offer.": "Öne çıkan teklif",
+    "targeted.offer.": "Özel teklif",
+    "wiredfurni.params.": "Düzenek › Parametreler",
+    "wiredfurni.": "Düzenek",
+    "wired.ui.safety.ignore.": "Düzenekli Arayüzü › Uyarıları kapatma",
+    "wired.ui.editor.": "Düzenekli Arayüzü › Düzenleyici",
+    "wired.ui.error.": "Düzenekli Arayüzü › Hatalar",
+    "wired.ui.": "Düzenekli Arayüzü",
+    "pet.breed.": "Evcil hayvan › Tür",
+    "pet.": "Evcil hayvan",
+    "catalog.": "Mağaza",
+    "navigator.roomsettings.": "Gezgin › Oda ayarları",
+    "navigator.": "Gezgin",
+    "inventory.": "Envanter",
+    "collectibles.set.": "Koleksiyonluklar › Set",
+    "dailytask.": "Günlük görev",
+    "help.": "Yardım",
+    "memenu.settings.other.": "Ayarlar › Diğer Ayarlar",
+    "memenu.settings.accounts.": "Ayarlar › Bağlı hesaplar",
+    "memenu.settings.chat.": "Ayarlar › Sohbet Ayarları",
+    "memenu.settings.audio.": "Ayarlar › Ses ve grafik",
+    "memenu.settings.graphics.": "Ayarlar › Ses ve grafik",
+    "memenu.settings.": "Ayarlar"
+  },
+  "terms": {
+    "default": "Varsayılan"
+  },
+  "fields": {
+    "name": "Ad",
+    "desc": "Açıklama",
+    "hint": "İpucu",
+    "completed": "Tamamlanınca",
+    "chaincaption": "Ad",
+    "chaininfo": "Açıklama",
+    "title": "Başlık",
+    "header": "Başlık",
+    "body": "Metin",
+    "button": "Buton",
+    "message": "Mesaj",
+    "note": "Not",
+    "cancel": "İptal",
+    "confirm": "Onay",
+    "countdown": "Sayaç"
+  },
+  "questTypes": {
+    "chaincaption": "Görev zinciri",
+    "chaininfo": "Görev zinciri"
+  },
+  "months": {
+    "jan": "Ocak",
+    "feb": "Şubat",
+    "mar": "Mart",
+    "apr": "Nisan",
+    "may": "Mayıs",
+    "jun": "Haziran",
+    "jul": "Temmuz",
+    "aug": "Ağustos",
+    "sep": "Eylül",
+    "oct": "Ekim",
+    "nov": "Kasım",
+    "dec": "Aralık"
+  }
+};
+const prefixes=Object.keys(dictionary.prefixes).sort((a,b)=>b.length-a.length);
+function readable(part){
+  if(Object.hasOwn(dictionary.terms||{},part))return dictionary.terms[part];
+  const date=/^([a-z]{3})(\d{2}|20\d{2})$/i.exec(part);
+  const month=date&&dictionary.months[date[1].toLowerCase()];
+  if(month)return month+" "+(date[2].length===2?"20":"")+date[2];
+  return part.charAt(0).toUpperCase()+part.slice(1);
+}
+function fieldTitle(field){
+  return field.split(".").map(x=>Object.hasOwn(dictionary.fields,x)?dictionary.fields[x]:x.split("_").map(readable).join(" ")).join(" › ");
+}
+function textTitle(key,kind="",group=false){
+  const prefix=prefixes.find(p=>key.startsWith(p)||key+"."===p);
+  const category=dictionary.prefixes[prefix];
+  const rest=key.slice(prefix?.length||0);
+  if(category==="Rozet")return category+" › "+rest.trim();
+  if(prefix==="quests."){
+    const campaign=rest.split(".")[0].split("_").filter(x=>x!=="quests"&&!/^\d{9,}$/.test(x));
+    const type=dictionary.questTypes[key.split(".").at(-1)]||kind||category;
+    return [type,...campaign.map(readable)].join(" › ");
+  }
+  if(!group&&prefix?.startsWith("memenu.settings."))return category;
+  const parts=rest.split(".").filter(Boolean);
+  if(!group&&Object.hasOwn(dictionary.fields,parts.at(-1)))parts.pop();
+  return [category,...parts.map(x=>x.split("_").map(readable).join(" "))].filter(Boolean).join(" › ")||fieldTitle(key);
+}
 function showGroup(body,old,next,meta){
   const labels={desc:"Açıklama",hint:"İpucu",completed:"Tamamlanınca",chaininfo:"Açıklama"};
   for(const field of ["name","chaincaption","desc","chaininfo","hint","completed"]){
@@ -174,6 +269,32 @@ function productKind(key){
   if(/_bd$/i.test(key))return "Olası özel teklif";
   return "Ürün";
 }
+const furniModal=$("furniModal");
+$("furniClose").onclick=()=>furniModal.close();
+furniModal.onclose=()=>$("furniView").replaceChildren();
+furniModal.onclick=e=>{if(e.target===furniModal)furniModal.close()};
+function showFurniture(entry){
+  const [key,old,next]=entry;
+  const currentHotel=hotel;
+  const bucket=String(key).slice(-2).replace(/^.*:/,"").padStart(2,"0");
+  const latest=get("furni/"+encodeURIComponent(currentHotel)+"/"+encodeURIComponent(bucket)+".json?v="+data[currentHotel].furnidata.hash)
+    .then(items=>items[key]).catch(()=>null);
+  $("furniName").textContent="Mobi ayrıntıları";
+  $("furniInfo").textContent="Yükleniyor…";
+  const frame=document.createElement("iframe");
+  frame.title="Mobi görseli ve özellikleri";
+  frame.onload=async()=>{
+    const current=await latest;
+    if(!frame.isConnected||!frame.contentWindow.showItem)return;
+    const item=current??next??old;
+    $("furniName").textContent=item.name||item.classname;
+    $("furniInfo").textContent=[currentHotel,item.classname,"ID "+item.id,"Rev "+item.revision].join(" · ");
+    frame.contentWindow.showItem(item,currentHotel,!!current);
+  };
+  frame.src="imager.html?embed=1&v=50ec8ae4d47e53c2";
+  $("furniView").replaceChildren(frame);
+  furniModal.showModal();
+}
 function row(entry,type){
   const [key,old,next,meta]=entry;
   const article=add(group,"article");
@@ -184,9 +305,10 @@ function row(entry,type){
     key.startsWith("badge_")?"Rozet":key.startsWith("quests.")?
     key.includes(".chain")?"Görev zinciri":"Görev":"Oyun metni":
     ({furnidata:"Mobi",external_variables:"Oyun ayarı",productdata:productKind(key),figurepartlist_json:"Figür"})[source]);
-  artwork.mount(article,key,obj,source,kind+" · "+(meta?.code||obj.classname||key));
+  const revision=source==="productdata"&&kind==="Ürün"?productIcons.get(hotel)?.get(key):null;
+  artwork.mount(article,key,Number.isInteger(revision)?{classname:key,revision}:obj,source,kind+" · "+(meta?.code||obj.classname||key));
   const head=add(article,"div","","rowhead");
-  add(head,"span",kind,"kind");
+  add(head,"span",source==="external_texts"?textTitle(key,kind):kind,"kind").title=key;
   add(head,"span",type,"tag");
   const body=add(article,"div","","body");
   if(meta)showGroup(body,old,next,meta);
@@ -194,43 +316,58 @@ function row(entry,type){
     if(source!=="external_variables"||!variable(body,key,obj,old,state)){
       if(source==="external_texts"){
         const line=add(body,"div","","pair grouped");
-        add(line,"span","Metin","caption");
+        const field=key.split(".").at(-1);
+        add(line,"span",Object.hasOwn(dictionary.fields,field)?dictionary.fields[field]:"Metin","caption");
         compare(add(line,"div"),old,next,true);
       }else compare(body,old,next,true);
     }
   }else if(source==="productdata"){
-    const title=item=>item?(item.name?.trim()||key):undefined;
-    compare(body,title(old),title(next),true);
-    const desc=item=>{
-      const text=item?.description?.trim();
-      return text===key+" desc"?undefined:text||undefined;
+    const productFields=item=>{
+      if(!item)return undefined;
+      const text=item.description?.trim();
+      return {name:item.name?.trim()||key,desc:text===key+" desc"?undefined:text||undefined};
     };
-    const a=desc(old),b=desc(next);
-    if(a||b){
-      const line=add(body,"div","","pair grouped");
-      add(line,"span","Açıklama","caption");
-      compare(add(line,"div"),a,b);
-    }
+    showGroup(body,productFields(old),productFields(next));
   }else if(source==="furnidata"){
     const labels={name:"Ad",description:"Açıklama",revision:"Revizyon",buyout:"Satın alınabilirlik",offerid:"Teklif ID",bc:"BC",bcofferid:"BC Teklif ID"};
     const description=item=>{
       const text=item?.description?.trim();
       return text && text!==(item.classname||key).split("*")[0]+" desc"?text:undefined;
     };
-    const fields=new Set(["name","description"]);
+    const renamed=state===1&&old.name!==next.name;
+    const title=document.createElement("button");
+    head.querySelector(".kind").replaceWith(title);
+    title.textContent=obj.name||obj.classname||key;
+    title.setAttribute("aria-haspopup","dialog");
+    title.title="Mobi ayrıntılarını aç";
+    article.onclick=e=>{
+      if(e.target.closest("details, .art button")||window.getSelection()?.toString())return;
+      e.preventDefault();
+      showFurniture(entry);
+    };
+    title.className="furni-title "+(state===2?"removed":state===0||renamed?"added":"unchanged");
+    const identity=add(article,"div","","furni-code");
+    add(identity,"span",obj.classname||key);
+    if(obj.id!=null)add(identity,"span","ID "+obj.id);
+    article.insertBefore(identity,body);
+    if(renamed){
+      const line=add(body,"div","","pair");
+      add(line,"span","Önceki ad","caption");
+      add(line,"span",displayValue(old.name??old.classname??key),"removed");
+    }
+    const fields=new Set(["description"]);
     if(state===1)for(const k of [...Object.keys(old),...Object.keys(next)])fields.add(k);
     for(const k of fields){
       let a=old?.[k],b=next?.[k];
-      if(k==="name"){
-        if(old)a=a||old.classname||key;
-        if(next)b=b||next.classname||key;
-      }else if(k==="description"){
+      if(k==="name")continue;
+      if(k==="description"){
         a=description(old);b=description(next);
         if(!a&&!b)continue;
       }else if(value(a)===value(b))continue;
       const line=add(body,"div","","pair grouped");
       add(line,"span",Object.hasOwn(labels,k)?labels[k]:k,"caption");
-      compare(add(line,"div"),a,b,k==="name");
+      const compact=k!=="description"&&a!=null&&b!=null&&value(a).length+value(b).length<=22;
+      compare(add(line,"div","",compact?"short-diff":""),a,b);
     }
     if(state===1&&old.offerid!==next.offerid){
       add(body,"div",next.offerid===-1?"Teklif bağlantısı kaldırıldı":old.offerid===-1?"Yeni teklif tanımlandı":"Teklif numarası değişti","offer");
@@ -249,7 +386,11 @@ function row(entry,type){
       }
     }
   }
-  return technical(body,[entry]);
+  const panel=technical(body,[entry]);
+  if(source==="furnidata"&&obj.revision!=null&&(state!==1||old.revision===next.revision)){
+    add(panel.querySelector("summary"),"span","Rev "+obj.revision,"rev");
+  }
+  return panel;
 }
 function families(entries){
   const root=new Map(), result=new Map();
@@ -279,14 +420,14 @@ function familyCard({prefix,rows}){
   const article=add(group,"article","","family");
   artwork.mount(article,prefix,{},source,"Oyun metinleri");
   const head=add(article,"div","","rowhead");
-  add(head,"span",prefix,"kind");
+  add(head,"span",textTitle(prefix,"",true),"kind").title=prefix;
   const stats=add(head,"div","","family-stats");
   const body=add(article,"div","","body");
   const counts=[0,0,0];
   for(const [key,a,b] of rows){
     counts[a===null?0:b===null?2:1]++;
     const line=add(body,"div","","pair grouped");
-    const label=key.slice(prefix.length+1)||"Ana metin";
+    const label=fieldTitle(key.slice(prefix.length+1))||"Ana metin";
     if(label.length>11){
       const param=add(line,"button",label,"caption param");
       param.type="button";
@@ -559,7 +700,18 @@ function keep(s,index,top,needed){
   node.style.top=top+"px";
   needed.add(key);
 }
+const productIcons=new Map(),iconRequests=new Map();
+function loadIcons(h){
+  if(productIcons.has(h))return;
+  if(!iconRequests.has(h)){
+    iconRequests.set(h,get("icons/"+encodeURIComponent(h)+".json?v="+data[h].furnidata.hash)
+      .then(rows=>productIcons.set(h,new Map(Object.entries(rows))))
+      .catch(()=>{}).finally(()=>iconRequests.delete(h)));
+  }
+  return iconRequests.get(h);
+}
 async function readScan(s,signal){
+  if(source==="productdata")await loadIcons(hotel);
   const entries=[];
   for(let i=0;i<s.pages.length;i+=3){
     signal.throwIfAborted();
@@ -798,7 +950,9 @@ async function load(){
 }
 function theme(dark){
   document.documentElement.classList.toggle("dark",dark);
-  $("theme").innerHTML=dark?'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>':'<svg viewBox="0 0 24 24"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 0 0 11 11Z"/></svg>';
+  $("theme").innerHTML=dark?'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>':'<svg viewBox="0 0 24 24"><path d="M20.7 14.1A9 9 0 0 1 9.9 3.3 9 9 0 1 0 20.7 14.1Z"/></svg>';
+  $("theme").title=dark?"Açık temaya geç":"Koyu temaya geç";
+  $("theme").setAttribute("aria-label",$("theme").title);
   localStorage.theme=dark?"dark":"light";
 }
 theme(localStorage.theme==="dark");
@@ -812,3 +966,4 @@ function refreshIfStale(){
 document.addEventListener("visibilitychange",refreshIfStale);
 setInterval(refreshIfStale,30000);
 load();
+

@@ -2,12 +2,22 @@
 <html lang="tr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gamedata Tracker</title>
-<link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any">
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" sizes="any">
 <link rel="stylesheet" href="style.css">
 <header>
 <div class="bar wrap">
-<svg class="logo" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M7 10h17M7 16h12M7 22h7" stroke="white" stroke-width="3"/></svg>
+<svg class="logo" aria-hidden="true" width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<rect width="32" height="32" rx="7" fill="#183466"/>
+<path fill="#ffcf52" d="M5 5h5.5v7H16V5h5.5v20H16v-8h-5.5v8H5z"/>
+<g fill="none" stroke-linecap="round">
+<path stroke="#183466" stroke-width="5" d="M25 25l3.5 3.5"/>
+<circle cx="21.5" cy="21.5" r="5" stroke="#183466" stroke-width="4"/>
+<path stroke="#fff" stroke-width="3" d="M25 25l3.5 3.5"/>
+<circle cx="21.5" cy="21.5" r="5" stroke="#fff" stroke-width="2.5"/>
+</g>
+</svg>
 <h1>Gamedata Tracker</h1>
+
 <div id="hotels" class="switch" role="group" aria-label="Otel"></div>
 <button id="theme" aria-label="Temayı değiştir" title="Temayı değiştir"></button>
 </div>
@@ -48,5 +58,9 @@
 </dialog>
 <footer id="info"></footer>
 </main>
-<script src="art.js?v=5be75063916a70df"></script>
+<dialog id="furniModal" aria-labelledby="furniName">
+<div class="furniTop"><div><h2 id="furniName"></h2><div id="furniInfo"></div></div><button id="furniClose" aria-label="Kapat" autofocus>×</button></div>
+<div id="furniView"></div>
+</dialog>
+<script src="art.js?v=f175bcd5a652efa1"></script>
 <script src="app.js"></script></html>

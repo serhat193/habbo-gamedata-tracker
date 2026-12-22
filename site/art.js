@@ -45,8 +45,8 @@ const artwork=(()=>{
     return request;
   }
   function options(key,item,source){
-    if(source==="productdata")return [];
-    if(source==="furnidata"){
+    if(source==="productdata"&&!item.classname)return [];
+    if(source==="furnidata"||source==="productdata"){
       if(!item.classname)return [];
       return ["https://images.habbo.com/dcr/hof_furni/"+encodeURIComponent(item.revision)+"/"+encodeURIComponent(item.classname.replaceAll("*","_"))+"_icon.png"];
     }
@@ -109,7 +109,7 @@ const artwork=(()=>{
         link.append(copy);
         slot.until=i;
         slot.fallback=url.includes("/Quests/")&&i>0?"Kampanya görseli":i>=2?"1. seviye örneği":"";
-        link.title=(slot.fallback||slot.label)+" · Orijinal görseli aç";
+        link.title=(slot.fallback||slot.label)+(slot.closest(".furnidata")?" · Mobi ayrıntılarını aç":" · Orijinal görseli aç");
         if(slot.fallback)retry(slot,slot.fallback);
         else{slot.due=Infinity;watch.unobserve(slot);visible.delete(slot)}
         return;
@@ -139,7 +139,7 @@ const artwork=(()=>{
   function mount(article,key,obj,source,label){
     const slot=add(article,"div","","art");
     slot.urls=options(key,obj,source);
-    slot.furniture=source==="furnidata";
+    slot.furniture=source==="furnidata"||(source==="productdata"&&slot.urls.length>0);
     slot.label=label;
     if(!slot.urls?.length){
       if(source==="productdata")glyph(slot,/roomdeal/i.test(key)?"room":/_bd$/i.test(key)?"deal":"box");
