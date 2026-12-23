@@ -57,7 +57,7 @@ const artwork=(()=>{
       return ids.flatMap(id=>["png","gif"].map(ext=>cdn+"album1584/"+id+"."+ext));
     }
     const quest=key.match(/^quests\.([\w.-]+)\.(\d+)\.[^.]+$/);
-    if(quest)return [quest[1]+"_"+quest[2],quest[1]].map(id=>cdn+"Quests/"+id+".png");
+    if(quest)return [cdn+"Quests/"+quest[1]+"_"+quest[2]+".png"];
     return null;
   }
   const paths={
@@ -108,7 +108,7 @@ const artwork=(()=>{
         copy.alt=slot.label;
         link.append(copy);
         slot.until=i;
-        slot.fallback=url.includes("/Quests/")&&i>0?"Kampanya görseli":i>=2?"1. seviye örneği":"";
+        slot.fallback=i>=2?"1. seviye örneği":"";
         link.title=(slot.fallback||slot.label)+(slot.closest(".furnidata")?" · Mobi ayrıntılarını aç":" · Orijinal görseli aç");
         if(slot.fallback)retry(slot,slot.fallback);
         else{slot.due=Infinity;watch.unobserve(slot);visible.delete(slot)}
@@ -116,7 +116,10 @@ const artwork=(()=>{
       }
       slot.replaceChildren();
       slot.until=slot.urls.length;
-      retry(slot,"");
+      if(slot.urls[0].startsWith(cdn+"Quests/")){
+        glyph(slot,"missing");
+        retry(slot,"Göreve özel görsel yüklenemedi");
+      }else retry(slot,"");
     }finally{
       slot.busy=false;
       slot.removeAttribute("aria-busy");
