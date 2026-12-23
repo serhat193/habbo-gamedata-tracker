@@ -1,4 +1,4 @@
-"""Generate read-only furniture lookups for the Pages artifact after scanning."""
+"""Generate read-only furniture and text lookups for the Pages artifact after scanning."""
 import json
 from pathlib import Path
 
@@ -15,6 +15,7 @@ def write(path, rows):
 def build(output):
     for hotel in read("site/index.json"):
         state = Path("state") / hotel
+        write(output / "texts" / f"{hotel}.json", read(state / "external_texts.json"))
         products = read(state / "productdata.json")
         icons = {}
         buckets = {f"{i:02}": {} for i in range(100)}

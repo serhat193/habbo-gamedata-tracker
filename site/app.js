@@ -898,6 +898,7 @@ function draw(preserve=false){
   updateBar();
   syncBar();
   $("more").hidden=true;
+  $("textsLink").href="texts.html?"+new URLSearchParams({hotel});
   const base=data[hotel][source];
   const item=base && !raw?{...base,...feed[hotel]?.[source]}:base;
   $("info").textContent=item?[item.count.toLocaleString("tr-TR")+" kayıt","Son değişiklik "+date(item.history[0]?.time),"Takip başlangıcı "+date(item.since),"Hash "+item.hash].join("   ·   "):"";

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>External Texts · Metin gezgini</title><link rel="icon" href="favicon.svg?v=3">
+<script>document.documentElement.classList.toggle("light",localStorage.theme!=="dark")</script>
+<style>
+:root{color-scheme:dark;--bg:#101318;--card:#191d24;--line:#303743;--fg:#ebf0f7;--muted:#a6b1c2;--hover:#222936;--blue:#92b9ff;--value:#83dfbc}
+.light{color-scheme:light;--bg:#f6f3eb;--card:#fffdf7;--line:#e4dfd3;--fg:#182337;--muted:#56657a;--hover:#eeece4;--blue:#245bc4;--value:#08744e}
+*{box-sizing:border-box}
+body{margin:0;color:var(--fg);background:var(--bg);font:14px/1.5 'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
+header{border-bottom:1px solid var(--line);background:var(--card)}
+main,nav{width:min(990px,94%);margin:auto}
+nav,.tools,.title,.line,.meta,summary,label{display:flex;align-items:center;gap:12px}
+nav{height:66px;font-size:16px;font-weight:600}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+nav svg{width:24px;height:24px;color:var(--blue)}
+select,button,input{font:inherit;color:inherit;background:none;border:0;min-width:0}
+button,select,summary{cursor:pointer}
+select,label,button{border:1px solid var(--line);border-radius:9px;background:var(--card);height:39px;padding:0 12px}
+#hotel,.meta span:last-child,summary small{margin-left:auto}
+#theme{width:40px;padding:0;font-size:21px}
+.title{margin:32px 0 18px;justify-content:space-between}
+h1{font-size:24px;letter-spacing:-.7px;margin:0}
+#count{color:var(--muted);font-size:15px;font-weight:500;margin-left:8px}
+label{flex:1;color:var(--muted);gap:8px}
+input{width:100%;color:var(--fg);outline:none}
+label:focus-within,:focus-visible{outline:2px solid var(--blue)}
+.meta{color:var(--muted);font-size:13px;margin:18px 2px 9px}
+#tree{background:var(--card);border:1px solid var(--line);border-radius:13px;overflow:hidden;margin-bottom:70px}
+summary{list-style:none;min-height:47px;padding:9px 18px;font-weight:600}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .16s;flex:none}
+details[open]>summary:before{transform:rotate(45deg)}
+summary svg{color:var(--blue);flex:none}
+summary small{font-size:13px;font-weight:500;color:var(--muted)}
+summary:hover,button:hover,details[open]>summary{background:var(--hover)}
+details[open]>summary{color:var(--blue)}
+.children{border-left:1px solid var(--line);margin-left:21px}
+details+details,.line,details+.line,.line+details{border-top:1px solid var(--line)}
+.line{padding:11px 18px;display:grid;grid-template-columns:minmax(120px,32%) 1fr;align-items:start}
+.line span{white-space:pre-wrap;color:var(--value)}
+.line a{color:var(--value);text-decoration:none}
+.line a::after{content:"↗";margin-left:6px;color:var(--blue);font-size:13px}
+.line a:hover,.line a:focus-visible{text-decoration:underline;text-underline-offset:3px}
+code{font:13px/1.6 Consolas,monospace;color:var(--muted)}
+summary,.line{overflow-wrap:anywhere}
+.more{color:var(--blue);margin:12px}
+p{padding:6px 18px;color:var(--muted)}
+@media(max-width:620px){nav{gap:7px;font-size:14px}h1{font-size:20px}.title{margin:20px 0 12px}.tools{flex-wrap:wrap;gap:7px}label{flex-basis:100%}#separator,#sort{flex:1;padding:0 6px;font-size:13px}.line{grid-template-columns:1fr;gap:4px}.children{margin-left:9px}summary{padding:10px;gap:9px}#count{display:block;margin:0;font-size:13px}.meta{font-size:12px;flex-wrap:wrap;gap:5px}button,select{padding:0 9px}}
+@media(prefers-reduced-motion:reduce){summary:before{transition:none}}
+</style>
+<header><nav><svg viewBox="0 0 24 24"><path d="M5 5v12q0 2 2 2h4M5 10h6M12 5h9M12 10h9M15 19h6"/></svg>Metin gezgini<select id="hotel" aria-label="Otel"><option>TR</option><option>COM</option><option>Sandbox</option></select><button id="theme" aria-label="Tema değiştir">☼</button></nav></header>
+<main><div class="title"><h1>External Texts <span id="count"></span></h1><button id="closeAll">Tümünü kapat</button></div>
+<div class="tools"><label><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="Kod veya metin ara" aria-label="Kod veya metin ara"></label>
+<select id="separator" aria-label="Kod ayırıcıları"><option value="both">Nokta ve alt çizgi</option><option value="dot">Yalnızca nokta</option></select>
+<select id="sort" aria-label="Sıralama"><option value="desc">Kayıt sayısı ↓</option><option value="asc">Kayıt sayısı ↑</option><option value="az">Alfabetik A–Z</option><option value="za">Alfabetik Z–A</option></select></div>
+<div class="meta"><span id="status" role="status"></span><span id="source"></span></div><div id="tree"></div></main>
+<script>
+const $=id=>document.getElementById(id),tree=$("tree"),fmt=n=>n.toLocaleString("tr-TR");
+const alpha=new Intl.Collator("tr",{numeric:true,sensitivity:"base"});
+const fold=s=>s.toLowerCase().replaceAll("ı","i").replaceAll("i̇","i");
+const opened=new Set();
+function splitKey(key){
+ const currency=/^(.+)[._]currency[._]name$/i.exec(key);
+ if(currency)return ["Seasonal Currency",currency[1]];
+ const nph=/^NPH(\d+)_badge_name$/i.exec(key);
+ if(nph)return ["NPH",nph[1]];
+ if(/^(?:mattitest(?:key)?|testkey)\d+$/i.test(key))return ["test",key];
+ const intro=/^intro(\d*)$/i.exec(key);
+ if(intro)return ["intro",intro[1]||"intro"];
+ const hand=/^(?:hand\s*item|handtem|1handitem)(\d+)$/i.exec(key);
+ if(hand)return ["handitem",hand[1]];
+ // Normalize only the display path. Search and tooltips retain the source key.
+ key=key.replace(/^alerts\./,"alert.")
+  .replace(/^badne_desc_/,"badge.desc.")
+  .replace(/^avataredito\./,"avatareditor.")
+  .replace(/^catelog\./,"catalog.")
+  .replace(/^ollectibles\./,"collectibles.")
+  .replace(/^quests(?=anniv25_battleball|festabrasil_25pride)/,"quests.")
+  .replace(/^'widget\./,"widget.");
+ const tokens=$("separator").value==="dot"?key.split("."):key.split(/[._]+/).filter(Boolean);
+ const parts=tokens.flatMap((token,index)=>{
+  if(index===0||/^2[1-6][a-z]/i.test(token)){
+   const year=/^(2[1-6])(.+)$/i.exec(token);
+   if(year){
+    const theme=/^([a-z]+)(\d+[a-z]*)$/i.exec(year[2]);
+    return theme?[year[1],theme[1],theme[2]]:[year[1],year[2]];
+   }
+  }
+  const match=/^(\d{2})([a-z]+)(\d{2})$/i.exec(token);
+  return match?match.slice(1):[token];
+ });
+ return parts.length?parts:[key];
+}
+let rows=[],ticket=0,timer;
+function add(parent,tag,text,cls){
+ const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;parent.append(e);return e;
+}
+function line(parent,row,short){
+ const el=add(parent,"div",null,"line");
+ const key=add(el,"code",short||row.key);key.title=row.key;
+ const path=row.value.trim().replace(/^\$\{image\.library\.url\}/,"").replace(/^(?:https?:)?\/\/images\.habbo\.com\//i,"").replace(/^\/?c_images\//,"");
+ if(/^(?:[\w-]+\/)*[\w-][\w.-]*\.png$/i.test(path)){
+  const link=add(el,"a",row.value);
+  link.href="https://images.habbo.com/c_images/"+path;
+  link.target="_blank";
+  link.rel="noopener noreferrer";
+  link.title="Habbo görselini yeni sekmede aç";
+ }else add(el,"span",row.value||"—");
+}
+function page(parent,list,draw){
+ let offset=0;
+ function more(){
+  const fragment=document.createDocumentFragment();
+  const end=Math.min(offset+80,list.length);
+  while(offset<end)draw(fragment,list[offset++]);
+  if(offset<list.length){
+   const b=add(fragment,"button","Devamını göster · "+fmt(list.length-offset)+" kaldı","more");
+   b.onclick=()=>{b.remove();more()};
+  }
+  parent.append(fragment);
+ }
+ more();
+}
+function level(parent,items,depth){
+ const map=new Map();
+ for(const row of items){
+  const name=row.parts[depth];
+  if(!map.has(name))map.set(name,{name,items:[],direct:[],nested:[]});
+  const g=map.get(name);
+  g.items.push(row);(row.parts.length===depth+1?g.direct:g.nested).push(row);
+ }
+ const mode=$("sort").value;
+ const sorted=[...map.values()].sort((a,b)=>{
+  const diff=a.items.length-b.items.length;
+  return ((mode==="desc"?-diff:mode==="asc"?diff:0)||alpha.compare(a.name,b.name)*(mode==="za"?-1:1));
+ });
+ page(parent,sorted,(box,g)=>{
+  const parts=g.items[0].parts;
+  let end=depth+1;
+  while(end<parts.length&&g.items.every(row=>row.parts[end]===parts[end]))end++;
+  const label=parts.slice(depth,end).join(" › ");
+  const nested=end===depth+1?g.nested:g.items.filter(row=>row.parts.length>end);
+  const direct=end===depth+1?g.direct:g.items.filter(row=>row.parts.length===end);
+  if(!nested.length){for(const row of direct)line(box,row,label);return}
+  const path=JSON.stringify(parts.slice(0,end));
+  const d=add(box,"details"),summary=add(d,"summary");
+  summary.innerHTML='<svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  add(summary,"span",label||"(boş bölüm)");add(summary,"small",fmt(g.items.length));
+  const children=add(d,"div",null,"children");
+  function show(){
+   if(!d.isConnected)return;
+   if(!d.open){opened.delete(path);children.replaceChildren();return}
+   opened.add(path);
+   if(children.childElementCount)return;
+   for(const row of direct)line(children,row);
+   level(children,nested,end);
+  }
+  d.ontoggle=show;
+  if(opened.has(path))d.open=true;
+ });
+ return map.size;
+}
+function render(){
+ if(!rows.length)return;
+ const q=fold($("search").value.trim());
+ const items=q?rows.filter(r=>r.find.includes(q)):rows;
+ tree.replaceChildren();
+ const n=level(tree,items,0);
+ $("status").textContent=fmt(n)+" ana dal"+(q?" · "+fmt(items.length)+" eşleşme":"");
+ if(!items.length)add(tree,"p","Eşleşen metin bulunamadı.");
+}
+async function load(){
+ const id=++ticket;
+ opened.clear();rows=[];tree.replaceChildren();$("count").textContent=$("source").textContent="";
+ $("status").textContent="Metinler yükleniyor…";
+ try{
+  const hotel=$("hotel").value;
+  history.replaceState(null,"","?"+new URLSearchParams({hotel}));
+  const response=await fetch("texts/"+encodeURIComponent(hotel)+".json",{cache:"no-cache"});
+  if(!response.ok)throw Error(response.status);
+  const records=await response.json();
+  if(id!==ticket)return;
+  for(const [key,raw] of Object.entries(records)){
+   const parts=splitKey(key);
+   for(const val of Array.isArray(raw)?raw:[raw]){
+    const value=typeof val==="string"?val:JSON.stringify(val);
+    rows.push({key,value,parts,find:fold(key+" "+value+" "+parts[0]+(parts[0]==="handitem"?parts[1]+" hand item"+parts[1]:""))});
+   }
+  }
+  $("count").textContent=fmt(rows.length)+" satır";
+  $("source").textContent="Gamedata Tracker · "+hotel;
+  refreshTree();
+ }catch{if(id===ticket)$("status").textContent="Veri alınamadı. Sayfayı yenileyerek tekrar dene."}
+}
+$("hotel").onchange=load;$("sort").onchange=render;
+function refreshTree(){
+ opened.clear();
+ const q=fold($("search").value.trim());
+ if(q){
+  const hits=rows.filter(r=>r.find.includes(q));
+  if(hits.length<=40)for(const row of hits)for(let i=1;i<row.parts.length;i++)opened.add(JSON.stringify(row.parts.slice(0,i)));
+ }
+ render();
+}
+$("search").oninput=()=>{clearTimeout(timer);timer=setTimeout(refreshTree,150)};
+$("separator").onchange=()=>{
+ clearTimeout(timer);
+ for(const row of rows)row.parts=splitKey(row.key);
+ refreshTree();
+};
+$("closeAll").onclick=()=>{opened.clear();render()};
+function updateTheme(){
+ const light=document.documentElement.classList.contains("light");
+ $("theme").textContent=light?"☾":"☼";
+ $("theme").title=light?"Koyu temaya geç":"Açık temaya geç";
+}
+$("theme").onclick=()=>{
+ localStorage.theme=document.documentElement.classList.toggle("light")?"light":"dark";
+ updateTheme();
+};
+const initialHotel=new URLSearchParams(location.search).get("hotel");
+if(["TR","COM","Sandbox"].includes(initialHotel))$("hotel").value=initialHotel;
+updateTheme();
+load();
+</script></html>
