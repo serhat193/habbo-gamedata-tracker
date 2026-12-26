@@ -305,8 +305,10 @@ function row(entry,type){
     key.startsWith("badge_")?"Rozet":key.startsWith("quests.")?
     key.includes(".chain")?"Görev zinciri":"Görev":"Oyun metni":
     ({furnidata:"Mobi",external_variables:"Oyun ayarı",productdata:productKind(key),figurepartlist_json:"Figür"})[source]);
-  const revision=source==="productdata"&&kind==="Ürün"?productIcons.get(hotel)?.get(key):null;
-  artwork.mount(article,key,Number.isInteger(revision)?{classname:key,revision}:obj,source,kind+" · "+(meta?.code||obj.classname||key));
+  const icons=source==="productdata"&&kind!=="Oda paketi"?productIcons.get(hotel):null;
+  const classname=icons?.has(key)?key:key.replace(/_bd$/i,"");
+  const revision=icons?.get(classname);
+  artwork.mount(article,key,Number.isInteger(revision)?{classname,revision}:obj,source,kind+" · "+(meta?.code||obj.classname||key));
   const head=add(article,"div","","rowhead");
   add(head,"span",source==="external_texts"?textTitle(key,kind):kind,"kind").title=key;
   add(head,"span",type,"tag");
@@ -704,7 +706,7 @@ const productIcons=new Map(),iconRequests=new Map();
 function loadIcons(h){
   if(productIcons.has(h))return;
   if(!iconRequests.has(h)){
-    iconRequests.set(h,get("icons/"+encodeURIComponent(h)+".json?v="+data[h].furnidata.hash)
+    iconRequests.set(h,get("icons/"+encodeURIComponent(h)+".json?v=2-"+data[h].furnidata.hash+"-"+data[h].productdata.hash)
       .then(rows=>productIcons.set(h,new Map(Object.entries(rows))))
       .catch(()=>{}).finally(()=>iconRequests.delete(h)));
   }

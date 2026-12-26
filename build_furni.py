@@ -17,13 +17,14 @@ def build(output):
         state = Path("state") / hotel
         write(output / "texts" / f"{hotel}.json", read(state / "external_texts.json"))
         products = read(state / "productdata.json")
+        targets = set(products) | {key[:-3] for key in products if key.lower().endswith("_bd")}
         icons = {}
         buckets = {f"{i:02}": {} for i in range(100)}
         for key, item in read(state / "furnidata.json").items():
             bucket = key.split(":")[-1][-2:].zfill(2)
             buckets[bucket][key] = item
             code = item.get("classname") or ""
-            if code in products and "roomdeal" not in code.lower() and not code.lower().endswith("_bd"):
+            if code in targets and "roomdeal" not in code.lower():
                 icons[code] = item.get("revision")
         write(output / "icons" / f"{hotel}.json", icons)
         for bucket, rows in buckets.items():
