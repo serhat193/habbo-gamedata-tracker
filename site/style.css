@@ -29,10 +29,10 @@ nav{gap:28px;overflow:auto;scrollbar-width:none}
 nav button{height:44px;font-size:14px}
 nav:before{top:auto;bottom:0;height:2px;background:var(--blue);box-shadow:none}
 nav [aria-pressed=true],a{color:var(--blue)}
-#textsLink{flex:none;margin-right:-6px}
-#textsLink:focus-visible{outline:2px solid var(--blue)}
-#textsLink,#theme,#refresh{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--sub)}
-#textsLink:hover,#theme:hover,#refresh:hover{background:var(--track);color:var(--blue)}
+:is(#textsLink,#archiveLink){flex:none;margin-right:-6px}
+:is(#textsLink,#archiveLink):focus-visible{outline:2px solid var(--blue)}
+:is(#textsLink,#archiveLink),#theme,#refresh{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--sub)}
+:is(#textsLink,#archiveLink):hover,#theme:hover,#refresh:hover{background:var(--track);color:var(--blue)}
 #refresh:disabled svg{animation:spin .6s linear infinite}
 .heading{margin:28px 0 16px}
 .status{font-size:13px;color:var(--sub);gap:4px}

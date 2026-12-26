@@ -1,0 +1,10 @@
+<!doctype html><html lang="tr" class="dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mobi Arşivi · Gamedata Tracker</title><link rel="icon" href="favicon.svg"><link rel="stylesheet" href="archive.css">
+<header><div class="wrap bar"><img src="favicon.svg" width="30" alt=""><b>Mobi Arşivi</b><select id="hotel" aria-label="Otel"><option>TR</option><option>COM</option><option>Sandbox</option></select><button id="theme" title="Temayı değiştir">☼</button></div></header>
+<main class="wrap">
+<aside id="panel"><div class="bar"><b>Filtreler</b><button id="clear">Temizle</button></div><input id="find" type="search" placeholder="Filtrelerde ara" aria-label="Filtrelerde ara"><details id="saved"><summary>Kayıtlı filtreler</summary><div class="bar"><input id="preset" placeholder="Sorgu adı" maxlength="60"><button id="save">Kaydet</button></div><div id="sets"></div></details><div id="filters"></div><button id="apply"></button></aside>
+<section><div class="bar tools"><input type="search" id="search" aria-label="Mobi ara" placeholder="Ad, mobi kodu veya ID ara"><button id="mobile">Filtreler</button><button id="sortBtn"></button><div class="views"><button title="Liste" id="list">☰</button><button title="Izgara" id="grid">⊞</button></div></div>
+<div id="sorts" hidden></div><div id="chips"></div>
+<div class="bar meta"><b id="count" role="status">Mobiler yükleniyor…</b><select id="size" aria-label="Sayfa başına mobi"></select></div>
+<div id="rows"></div><nav id="pages"></nav></section></main>
+<dialog id="detail"><div class="bar"><div><b id="title"></b><small id="sub"></small></div><button id="raw">JSON</button><button id="close" aria-label="Kapat">×</button></div><pre id="json" hidden></pre><iframe title="Mobi özellikleri"></iframe></dialog>
+<script src="archive.js"></script></html>

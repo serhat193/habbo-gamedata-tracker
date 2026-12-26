@@ -67,6 +67,12 @@ jobs:
           fi
           python3 build_furni.py
           python3 build_promos.py
+          python3 build_archive.py
+          for asset in archive.js archive.css; do
+            version=$(sha256sum "site/$asset" | cut -c1-16)
+            sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" site/archive.html
+            grep -Fq "$asset?v=$version" site/archive.html
+          done
           # Version the published assets without modifying the committed source.
           for asset in style.css app.js promos.js promos.css; do
             version=$(sha256sum "site/$asset" | cut -c1-16)

@@ -900,6 +900,7 @@ function draw(preserve=false){
   updateBar();
   syncBar();
   $("more").hidden=true;
+  $("archiveLink").href="archive.html?"+new URLSearchParams({hotel});
   $("textsLink").href="texts.html?"+new URLSearchParams({hotel});
   promoSchedule(source,hotel);
   const base=data[hotel][source];
