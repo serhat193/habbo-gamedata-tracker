@@ -1,0 +1,49 @@
+#promoBoard{margin-top:24px}
+#promoBoard summary{display:flex;align-items:center;gap:10px;list-style:none;color:var(--text);min-height:36px}
+#promoBoard summary::-webkit-details-marker{display:none}
+#promoBoard summary:after{content:"";width:7px;height:7px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform var(--ease);margin:0 6px}
+#promoBoard[open] summary:after{transform:rotate(45deg)}
+#promoStatus,.promoHeading span,.promoHeading small,.promoPanel p{font-size:12px;color:var(--sub)}
+#promoGrid:not(:empty){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
+.promoPanel{padding:6px 8px 9px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.promoHeading{display:flex;align-items:baseline;gap:9px;padding:6px 9px 10px;margin-bottom:4px;border-bottom:1px solid var(--line)}
+.promoHeading small{margin-left:auto;color:var(--blue)}
+.promoRow{display:grid;grid-template-columns:114px minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 9px;color:var(--sub);font-size:13px;border-radius:7px}
+.promoRow time{font-size:12px;font-variant-numeric:tabular-nums}
+.promoRow time:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:8px;background:var(--line);vertical-align:2px}
+.promoRow.now{background:color-mix(in srgb,var(--blue) 10%,var(--surface));color:var(--text);font-weight:600}
+.dark .promoRow.now{color:#fff;text-shadow:0 0 9px #ffffff28}
+.promoRow.now time:before{background:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 14%,transparent)}
+.promoRow code{display:block;color:var(--sub);font:11px/1.4 Consolas,monospace;overflow-wrap:anywhere}
+.promoRow a{display:grid;place-items:center;width:28px;height:28px;border-radius:6px;color:inherit}
+.promoRow a:hover{background:var(--track);color:var(--blue)}
+.promoRow>div{overflow-wrap:anywhere}
+@media(max-width:840px){#promoGrid:not(:empty){grid-template-columns:1fr}#promoBoard{margin-top:14px}}
+@media(max-width:500px){.promoRow{grid-template-columns:70px minmax(0,1fr) auto;padding:7px 4px;gap:6px}.promoRow time{padding-left:14px;text-indent:-14px}.promoHeading{padding-inline:4px}.promoHeading small{font-size:11px}}
+@media(prefers-reduced-motion:reduce){#promoBoard summary:after{transition:none}}
+button.promoRow{width:100%;white-space:normal;text-align:left;font-weight:400}
+button.promoRow.now{font-weight:600}
+.promoCopy{min-width:0;overflow-wrap:anywhere}
+.promoImageMark{display:grid;place-items:center;width:26px}
+.promoRow:hover,.promoRow[aria-pressed=true]{background:var(--track)}
+.promoRow[aria-pressed=true]{box-shadow:inset 2px 0 var(--blue)}
+.promoPopup:not([hidden]){display:flex;align-items:center;gap:15px;padding:16px}
+.promoPopup{position:fixed;z-index:110;width:min(460px,calc(100vw - 20px));max-height:80dvh;overflow:auto;background:var(--surface);border:1px solid var(--line);box-shadow:0 10px 32px #0004;border-radius:14px;color:var(--text)}
+.promoPopup:not([hidden]){padding-right:32px}
+
+.promoPopup a{flex:none;width:150px;height:150px;display:grid;place-items:center}
+.promoPopup img{width:auto;height:auto;max-width:150px;max-height:150px;display:block;image-rendering:pixelated}
+.promoPopup div{min-width:0;overflow-wrap:anywhere}
+.promoPopup p{font:400 13px/1.45 "Segoe UI",sans-serif;white-space:pre-line;color:var(--text);margin:6px 0}
+.promoPopup small{display:block;color:var(--sub);margin-top:6px}
+.promoDismiss{position:absolute;top:4px;right:4px;color:var(--sub);width:28px;height:28px;font-size:20px}
+@media(max-width:540px){
+ .promoPopup:not([hidden]){gap:10px;padding-left:8px}
+ .promoPopup:not([hidden]):has(a){flex-direction:column;align-items:stretch;padding:16px}
+ .promoPopup a{align-self:center}
+ .promoDismiss{width:40px;height:40px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .promoPopup:not([hidden]){animation:promoIn .14s ease-out}
+ @keyframes promoIn{from{opacity:0;transform:translateY(3px)}}
+}
