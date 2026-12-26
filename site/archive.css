@@ -3,7 +3,7 @@
 .dark{--bg:#101318;--surface:#191d24;--text:#ebf0f7;--soft:#a6b1c2;--line:#303743;--track:#252c37;--accent:#8db7ff;color-scheme:dark}
 .wrap{width:min(1340px,95%);margin:auto}.bar,.views,nav,#chips{display:flex;align-items:center;gap:8px}
 header{background:var(--surface);border-bottom:1px solid var(--line)}header .bar{height:66px;font-size:18px;gap:12px}
-#hotel,#clear,#size,#raw{margin-left:auto}#theme,#close,.views button{font-size:20px;width:38px;padding:0}
+#hotel,#clear,#size,#raw{margin-left:auto}#close,.views button{font-size:20px;width:38px;padding:0}
 input,button,select{background:var(--surface);border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;color:inherit;min-width:0;height:38px;padding:0 11px}
 button,select,summary,label{cursor:pointer}button{transition:background .15s}button:hover,button.on,button[aria-pressed=true],.row:hover{background:var(--track);color:var(--accent)}:focus-visible{outline:2px solid var(--accent)}
 main.wrap{display:grid;grid-template-columns:304px minmax(0,1fr);gap:28px;padding:24px 0}aside{position:sticky;top:12px;max-height:calc(100dvh - 32px);overflow:auto;scrollbar-width:thin;padding-right:10px}aside b{font-size:17px}#clear{border:none;background:none;color:var(--accent)}#find{width:100%;margin:10px 0 16px}
@@ -63,3 +63,11 @@ details[open]>summary:after{transform:rotate(45deg)}
 .specs span:last-child{color:var(--accent)}
 @media(max-width:680px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid .row{padding:11px}.specs span{flex-wrap:wrap;gap:0 5px}.open #panel{padding-inline:12px}}
 @media(prefers-reduced-motion:reduce){*,:before,:after{transition:none!important}}
+
+button#theme{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;background:transparent;color:var(--text)}
+button#theme:hover{background:var(--track);color:var(--accent)}
+#theme svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-reduced-motion:no-preference){
+ #theme svg{animation:themeIn .22s ease-out}
+ @keyframes themeIn{from{transform:rotate(-28deg) scale(.8);opacity:.4}}
+}
