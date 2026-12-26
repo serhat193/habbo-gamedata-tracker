@@ -141,6 +141,7 @@ const promoSchedule=(()=>{
     if(selected===hotel)return;
     dismiss();
     session++;request?.abort();hotel=selected;
+    document.getElementById("lobbyLink").href="lobby.html?hotel="+encodeURIComponent(h);
     board.hidden=!hotel;
     grid.replaceChildren();status.textContent=hotel+" · TSİ";
     update();

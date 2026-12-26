@@ -1,0 +1,86 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ana ekran önizlemesi · Gamedata Tracker</title>
+<style>
+@font-face{font-family:Ubuntu;src:url(Ubuntu-R.ttf);font-weight:400;font-display:swap}
+@font-face{font-family:Ubuntu;src:url(Ubuntu-B.ttf);font-weight:700;font-display:swap}
+*{box-sizing:border-box}body{margin:0;background:#101318;color:#ebf0f7;font:14px "Segoe UI",sans-serif;color-scheme:dark}main{max-width:1960px;margin:auto;padding:clamp(10px,2vw,30px)}
+header,nav,footer{display:flex;align-items:center;gap:7px;flex-wrap:wrap}header,footer{justify-content:space-between}h1{font-size:20px;letter-spacing:-.5px;margin:6px 0}
+button,input,select{font:inherit;color:inherit;background:#191d24;border:1px solid #303743;border-radius:8px;height:37px;padding:0 10px;min-width:0}button,select{cursor:pointer}button:hover:enabled{border-color:#8db7ff}button:disabled{opacity:.45}button{font-weight:600}footer{color:#a6b1c2;font-size:12px;line-height:1.5}
+#frame{position:relative;overflow:hidden;border-radius:12px;margin:18px 0 12px;background:#232832}#frame:fullscreen{border-radius:0;margin:0}
+#stage{position:absolute;transform-origin:0 0;color:white;font:12px/1.04 Ubuntu,sans-serif}
+.layer{position:absolute;pointer-events:none;image-rendering:pixelated}.gradient{inset:0;image-rendering:auto;background-repeat:repeat-x;background-size:1px 100%}.left{bottom:0;left:0}.right{bottom:0;right:0}.back{bottom:0;left:50%;transform:translateX(-50%)}.hotel_top,.gradient_top{top:0;left:0}
+#slots{position:absolute;display:grid;grid-template-columns:510px 260px;gap:30px 50px;top:90px;left:256px}
+article{display:flex;gap:32px;min-height:250px;align-items:flex-start;white-space:pre-line;overflow-wrap:anywhere;text-shadow:none}
+article:nth-child(odd){padding-left:50px}article img{width:150px;height:150px;object-fit:scale-down;image-rendering:pixelated}article div{max-width:245px}strong{display:block;font-size:18px;line-height:1.1;margin:4px 0 4px}span.cta{display:block;width:178px;text-align:center;background:linear-gradient(#fff,#d6d6d6);border:1px solid #777;border-radius:5px;color:#222;text-shadow:none;padding:6px;margin-top:12px;font-size:11px;font-weight:bold}u{display:block;margin-top:4px}
+@media(max-width:840px){nav{width:100%;gap:4px}nav>*{padding:0 7px}input{flex:1;font-size:12px}#slots{left:20px;top:42px;gap:32px 12px;grid-template-columns:440px 280px}article{gap:12px;font-size:20px;line-height:1.2;min-height:340px}article:nth-child(odd){padding-left:0}strong{font-size:25px}.left,.right{max-width:55%}}
+@media(prefers-color-scheme:light){body{background:#f6f3eb;color:#182337;color-scheme:light}button,input,select{background:#fffdf7;border-color:#ded9cb}footer{color:#56657a}}
+@media(min-width:841px){
+ article div{max-width:250px;width:250px}
+ article div div,u{font:400 11.5px/12.25px Ubuntu,sans-serif;letter-spacing:-.15px}
+ strong{letter-spacing:-.65px;line-height:20px;margin:4px 0 3px}
+ span.cta{width:178px;height:26px;margin:13px 0 0 -2px;padding:0;line-height:24px;color:#111;border-color:#aaa;border-radius:5px;background:linear-gradient(#fff 0 3px,#f6f6f6 3px 50%,#dadada 50%);box-shadow:inset 0 -2px #ccc}
+}
+</style>
+<main><header><h1>Ana ekran önizlemesi</h1>
+<nav><select id="hotel" aria-label="Otel"><option>TR</option><option>COM</option><option>Sandbox</option></select>
+<button id="prev" title="Önceki değişim">‹</button><input id="date" type="datetime-local" aria-label="Tarih ve saat (TSİ)"><button id="next" title="Sonraki değişim">›</button><button id="now">Şimdi</button><button id="full" title="Tam ekran" aria-label="Tam ekran">⛶</button></nav></header>
+<div id="frame"><div id="stage"><div id="art"></div><div id="slots"></div></div></div>
+<footer><span id="info" role="status">Takvim yükleniyor…</span><span>Tarih seçimi yalnızca promosyonları değiştirir. Arka plan güncel temayı gösterir.</span></footer></main>
+<script>
+const $=id=>document.getElementById(id),frame=$('frame'),stage=$('stage'),date=$('date'),hotel=$('hotel')
+let data,time=null,steps=[],token=0
+function fit(){
+ const mobile=innerWidth<=840,w=mobile?770:Math.max(1280,frame.clientWidth),h=mobile?1190:document.fullscreenElement?Math.max(820,frame.clientHeight):960
+ const scale=Math.min(frame.clientWidth/w,document.fullscreenElement?frame.clientHeight/h:Infinity)
+ if(!document.fullscreenElement)frame.style.height=h*scale+'px'
+ Object.assign(stage.style,{width:w+'px',height:h+'px',transform:'scale('+scale+')',left:Math.max(0,(frame.clientWidth-w*scale)/2)+'px',top:Math.max(0,(frame.clientHeight-h*scale)/2)+'px'})
+}
+fit();new ResizeObserver(fit).observe(frame)
+function add(parent,tag,text){const el=document.createElement(tag);if(text)el.textContent=text.replaceAll("\\n","\n");parent.append(el);return el}
+function image(parent,url,cls){const img=add(parent,'img');img.alt='';img.className=cls;img.onerror=()=>img.remove();img.src=url;return img}
+function draw(){
+ if(!data)return
+ const at=time??Date.now()
+ date.value=new Date(at+10800000).toISOString().slice(0,16)
+ $('prev').disabled=!steps.some(n=>n<at);$('next').disabled=!steps.some(n=>n>at)
+ $('slots').replaceChildren()
+ for(const list of Object.values(data.slots)){
+  const row=list.findLast(r=>r.at<=at),card=add($('slots'),'article')
+  if(!row)continue
+  if(row.image)image(card,row.image,'promo')
+  const box=add(card,'div');add(box,'strong',row.title);add(box,'div',row.body)
+  if(row.button)add(box,row.link?'u':'span',row.button).className=row.link?'':'cta'
+ }
+ $('info').textContent=hotel.value+' · TSİ · '+(time===null?'Şimdi':'Seçilen tarih')+(data.live?'':' · Son yerel kayıt')+(at<steps[0]?' · Bu tarihte kayıt yok':'')
+}
+async function load(){
+ const n=++token
+ try{
+ const res=await fetch('promos-'+hotel.value+'.json',{cache:'no-cache'});if(!res.ok)throw Error()
+ const d=await res.json();if(n!==token)return
+ data=d;steps=[...new Set(Object.values(d.slots).flat().map(r=>r.at))].sort((a,b)=>a-b)
+ $('art').replaceChildren()
+ for(const k of ['gradient','back','gradient_top','hotel_top','right','left']){
+ const url=d.art[k];if(!url||k==='hotel_top'&&url===d.art.gradient_top)continue
+ if(k==='gradient'){
+  const gradient=add($('art'),'div')
+  gradient.className='layer gradient'
+  gradient.style.backgroundImage='url("'+url+'")'
+  continue
+ }
+ const img=image($('art'),url,'layer '+k)
+ img.onload=()=>{if(img.naturalWidth===1&&img.naturalHeight===1)img.remove()}
+ }
+ draw()
+ }catch{if(n===token)$('info').textContent='Takvim alınamadı.'}
+}
+$('prev').onclick=()=>{time=steps.findLast(n=>n<(time??Date.now()))??null;draw()}
+$('next').onclick=()=>{time=steps.find(n=>n>(time??Date.now()))??null;draw()}
+$('now').onclick=()=>{time=null;draw()}
+date.onchange=()=>{time=date.value?Date.parse(date.value+'+03:00'):null;draw()}
+hotel.onchange=()=>{data=null;$('slots').replaceChildren();$('art').replaceChildren();$('info').textContent='Yükleniyor…';load()}
+$('full').hidden=!document.fullscreenEnabled
+$('full').onclick=()=>frame.requestFullscreen()
+const h=new URLSearchParams(location.search).get('hotel');if(['TR','COM','Sandbox'].includes(h))hotel.value=h
+load();setInterval(()=>{if(!document.hidden)load()},300000);setInterval(()=>{if(time===null&&document.activeElement!==date&&!document.hidden)draw()},60000)
+</script></html>

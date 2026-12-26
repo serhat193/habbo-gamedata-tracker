@@ -1,3 +1,8 @@
+#promoBoard summary h2{display:flex;align-items:center;gap:8px}
+#promoStatus{margin-left:auto}
+#lobbyLink{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:8px;background:var(--surface);color:var(--sub);transition:color var(--ease),background var(--ease)}
+#lobbyLink:hover,#lobbyLink:focus-visible{color:var(--blue);background:var(--track)}
+@media(max-width:480px){#promoBoard summary h2{font-size:16px;gap:4px}}
 #promoBoard{margin-top:24px}
 #promoBoard summary{display:flex;align-items:center;gap:10px;list-style:none;color:var(--text);min-height:36px}
 #promoBoard summary::-webkit-details-marker{display:none}

@@ -38,10 +38,32 @@ def build(variables, texts):
     return result
 
 
+def scene(v,t):
+    def get(data,k):
+        x=data.get(k,"")
+        if isinstance(x,list): x=x[-1] if x else ""
+        return x if isinstance(x,str) else ""
+    art={}
+    for side in ("gradient","left","right","back","gradient_top","hotel_top"):
+        url=get(v,"landing.view.background_"+side+".uri").replace("${image.library.url}","https://images.habbo.com/c_images/")
+        if re.fullmatch(r"https?://images\.habbo\.com/c_images/[\w/-]+\.(png|gif|webp|jpe?g)",url,re.I):
+            art[side]=url.replace("http:","https:")
+    slots=build(v,t)
+    for rows in slots.values():
+        for row in rows:
+            conf=get(v,"landing.view."+row["code"]+".conf")
+            for field in conf.split(";"):
+                parts=field.split(",")
+                if len(parts)>1 and parts[0] in ("catalogbutton","link","button"):
+                    row["button"]=get(t,parts[1])
+                    row["link"]=parts[0]=="link"
+    return dict(art=art,rows=slots)
+
+
 if __name__ == "__main__":
     for hotel in ("TR", "COM", "Sandbox"):
         def snapshot(key):
             return json.loads(Path("state", hotel, key + ".json").read_text(encoding="utf8"))
-        slots = build(snapshot("external_variables"), snapshot("external_texts"))
+        preview = scene(snapshot("external_variables"), snapshot("external_texts"))
         Path("site", f"promos-{hotel}.json").write_text(
-            json.dumps(dict(slots=slots, live=True), ensure_ascii=False), encoding="utf8")
+            json.dumps(dict(slots=preview["rows"], art=preview["art"], live=True), ensure_ascii=False), encoding="utf8")
