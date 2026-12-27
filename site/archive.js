@@ -212,7 +212,7 @@ async function detail(r){
   if(!raw)throw Error('missing')
   $('json').textContent=JSON.stringify(raw,null,2);$('json').hidden=true;frame.hidden=false;$('raw').disabled=false
   frame.onload=()=>{if(!signal.aborted)frame.contentWindow.showItem?.(raw,h,true)}
-  frame.src='imager.html?embed=1&v=swf14'
+  frame.src='imager.html?embed=1'
  }catch(e){if(!signal.aborted)$('json').textContent='Ayrıntılar alınamadı. Kapatıp yeniden dene.'}
 }
 function show(){

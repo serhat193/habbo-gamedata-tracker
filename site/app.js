@@ -291,7 +291,7 @@ function showFurniture(entry){
     $("furniInfo").textContent=[currentHotel,item.classname,"ID "+item.id,"Rev "+item.revision].join(" · ");
     frame.contentWindow.showItem(item,currentHotel,!!current);
   };
-  frame.src="imager.html?embed=1&v=swf14";
+  frame.src="imager.html?embed=1";
   $("furniView").replaceChildren(frame);
   furniModal.showModal();
 }

@@ -77,6 +77,17 @@ jobs:
           python3 build_furni.py
           python3 build_promos.py
           python3 build_archive.py
+          # Version the embedded viewer before hashing both parent scripts.
+          for asset in viewer.css swf-viewer.js imager.js; do
+            version=$(sha256sum "site/$asset" | cut -c1-16)
+            sed -i -E "s|$asset\?v=[[:alnum:]]+|$asset?v=$version|g" site/imager.html
+            grep -Fq "$asset?v=$version" site/imager.html
+          done
+          viewer=$(sha256sum site/imager.html | cut -c1-16)
+          for parent in site/archive.js site/app.js; do
+            sed -i "s|imager.html?embed=1|imager.html?embed=1\&v=$viewer|g" "$parent"
+            grep -Fq "imager.html?embed=1&v=$viewer" "$parent"
+          done
           for asset in archive.js archive.css; do
             version=$(sha256sum "site/$asset" | cut -c1-16)
             sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" site/archive.html
