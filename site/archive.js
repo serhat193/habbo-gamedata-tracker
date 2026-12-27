@@ -108,6 +108,17 @@ function updateCounts(k,extras){
   if(num.textContent!==fmt(n))num.textContent=fmt(n)
   a.disabled=!n&&!a.checked
  }
+ // Partition the original order, so clearing filters always restores it.
+ const items=refs[k].items
+ if(!items.length)return
+ const box=items[0].l.parentElement
+ const enabled=[],disabled=[]
+ for(const {a,l} of items)(a.disabled?disabled:enabled).push(l)
+ const ordered=enabled.concat(disabled)
+ if(ordered.some((label,i)=>box.children[i]!==label)){
+  box.append(...ordered)
+  box.scrollTop=0
+ }
 }
 function refresh(reset=true){
  if(loading)return
