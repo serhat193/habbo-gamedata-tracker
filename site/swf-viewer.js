@@ -9,7 +9,7 @@ const IDB_NAME = "habbo-swf-thumb-cache";
 const IDB_STORE = "thumbnails";
 const IDB_VERSION = 5;
 const MAX_CONCURRENT_REQUESTS = 4;
-const ANIMATION_FPS = 30;
+const ANIMATION_FPS = 24;
 
 window.SwfViewer = (() => {
   const MAX_SWF_FILE_BYTES = 16 * 1024 * 1024;
@@ -2221,20 +2221,25 @@ window.SwfViewer = (() => {
           stopLoop();
           if (!playing || !scene || !scene.hasAnimation || destroyed) return;
           lastTick = performance.now();
+          let accMs = 0;
           const stepMs = 1000 / ANIMATION_FPS;
           const tick = (now) => {
             if (destroyed || !playing || !scene || !scene.hasAnimation) {
               rafId = 0;
               return;
             }
-            if (now - lastTick >= stepMs) {
-              lastTick = now;
-              if (activeTransition && frame + 1 >= scene.duration) {
+            const delta = Math.max(0, Math.min(250, now - lastTick));
+            lastTick = now;
+            accMs += delta;
+            if (accMs >= stepMs) {
+              const steps = Math.floor(accMs / stepMs);
+              accMs -= steps * stepMs;
+              if (activeTransition && frame + steps >= scene.duration) {
                 activeTransition = null;
                 rebuildScene(true);
                 return;
               }
-              frame = (frame + 1) % scene.duration;
+              frame = (frame + steps) % scene.duration;
               drawCurrent();
             }
             rafId = requestAnimationFrame(tick);
