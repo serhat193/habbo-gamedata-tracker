@@ -9,8 +9,34 @@
 <style>
 main{width:100%}
 body{background:var(--bg);color:var(--text)}
-#stage{background-color:var(--surface);background-image:radial-gradient(var(--line) 1px,transparent 1px)}
-#stage{display:grid;place-items:center;min-height:0;height:clamp(140px,25dvh,210px);border-bottom:1px solid var(--line)}
+#stage{background-color:var(--surface);background-image:none}
+#stage.iso-fallback{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32' viewBox='0 0 64 32'%3E%3Cpath d='M32 0L64 16L32 32L0 16Z' fill='none' stroke='%238894a6' stroke-opacity='.18' stroke-width='1'/%3E%3C/svg%3E");background-size:64px 32px;background-position:center}
+#stage{position:relative;display:grid;place-items:center;min-height:0;height:clamp(220px,36dvh,300px);border-bottom:1px solid var(--line);overflow:hidden}
+#swfMeta{position:absolute;top:10px;left:14px;font:11px/1.2 Consolas,"Cascadia Mono",monospace;color:var(--soft);pointer-events:none;z-index:2;letter-spacing:.02em}
+#swfCanvas{width:100%;height:100%;display:block;image-rendering:pixelated}
+#swfControls{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--surface);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ctrl-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+#swfControls button{appearance:none;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;height:36px;padding:0 12px;font:500 13px/1 "Segoe UI",sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,color .15s,border-color .15s}
+#swfControls button:hover:not(:disabled){background:var(--track,var(--line));color:var(--accent);border-color:var(--accent)}
+#swfControls button:disabled{opacity:.42;cursor:default}
+#swfControls button.icon-btn{width:36px;padding:0}
+#swfControls button.copied{border-color:#2ea043;color:#2ea043}
+#swfMenu{position:absolute;z-index:10;display:flex;flex-direction:column;min-width:156px;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px #0006}
+#swfMenu[hidden]{display:none!important}
+#swfMenu button{appearance:none;background:transparent;border:0;border-radius:7px;color:var(--text);font:500 13px/1.2 "Segoe UI",sans-serif;text-align:left;padding:8px 11px;cursor:pointer}
+#swfMenu button:hover{background:var(--track,var(--line));color:var(--accent)}
+#swfControls svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;display:block;flex:none}
+#swfControls svg .fill{fill:currentColor;stroke:none}
+.state-pill{position:relative;isolation:isolate;display:inline-flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.state-pill::-webkit-scrollbar{display:none}
+.state-pill::before{content:"";position:absolute;top:3px;bottom:3px;left:0;width:var(--pill-w,0px);transform:translateX(var(--pill-x,0px));background:var(--accent);border-radius:6px;transition:transform .2s cubic-bezier(.2,.7,.2,1),width .2s cubic-bezier(.2,.7,.2,1);z-index:0;pointer-events:none}
+#swfControls .state-pill button{position:relative;z-index:1;height:28px;min-width:30px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:var(--soft);font:600 12px/1 Consolas,"Cascadia Mono",monospace;flex:none}
+#swfControls .state-pill button:hover:not(:disabled):not([aria-pressed="true"]){background:transparent;color:var(--text)}
+#swfControls .state-pill button[aria-pressed="true"]{background:transparent;color:var(--bg)}
+#swfControls .state-pill button:disabled{opacity:1;cursor:default}
+#swfControls .state-pill[data-single="1"]{opacity:.75}
+#swfControls[hidden],#swfCanvas[hidden],#swfMeta[hidden],#picture[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.state-pill::before{transition:none!important}}
 #picture{display:grid;place-items:center;color:var(--soft);width:100%;user-select:none;-webkit-touch-callout:none}
 #image{max-width:90%;max-height:clamp(130px,22dvh,190px);object-fit:contain;image-rendering:pixelated;pointer-events:none;-webkit-user-drag:none}
 footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid var(--line)}
@@ -25,12 +51,15 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
 .prop dd.empty{color:var(--soft);font-weight:300}
 @media(max-width:680px){.properties{grid-template-columns:minmax(0,1fr);gap:16px}}
 
-@media(max-width:800px){#props{padding:14px}#stage{height:150px}}
+@media(max-width:800px){#props{padding:14px}#stage{height:200px}#swfControls{padding:8px 10px}}
 </style>
 <main>
-<div id="stage"><div id="picture"><span id="loading">Görsel yükleniyor…</span><img id="image" draggable="false" hidden></div></div>
+<div id="stage"><span id="swfMeta" hidden></span><canvas id="swfCanvas" hidden></canvas><div id="swfMenu" hidden role="menu"><button type="button" id="swfMenuCopy" role="menuitem">Görseli kopyala</button><button type="button" id="swfMenuDownload" role="menuitem">İndir (PNG)</button></div><div id="picture"><span id="loading">Görsel yükleniyor…</span><img id="image" draggable="false" hidden></div></div>
+<div id="swfControls" hidden><button type="button" id="swfRotate" class="icon-btn" data-icon-only="1" aria-label="Yön Döndür" title="Yön Döndür"></button><div id="swfStates" class="state-pill" role="group" aria-label="Durum"></div><div class="ctrl-right"><button type="button" id="swfAnim" class="icon-btn" data-icon-only="1" aria-label="Oynat" title="Oynat" disabled></button><button type="button" id="swfCopy" class="icon-btn" data-icon-only="1" aria-label="Görseli kopyala" title="Görseli kopyala"></button><button type="button" id="swfDownload" data-icon-label="1" aria-label="PNG indir" title="PNG indir"></button></div></div>
 <div id="props" hidden></div>
 <footer lang="en">Not affiliated with or endorsed by Sulake / Habbo.</footer>
 </main>
-<script src="imager.js?v=5482603de0ecacc2"></script>
+<script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
+<script src="swf-viewer.js?v=7"></script>
+<script src="imager.js?v=swf6"></script>
 </html>

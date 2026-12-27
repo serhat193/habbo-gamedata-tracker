@@ -4,23 +4,111 @@ document.addEventListener("keydown",event=>{
   if(event.key==="Escape") window.frameElement?.closest("dialog")?.close();
 });
 const $=id=>document.getElementById(id);
+let activeSwf=null;
+window.addEventListener("pagehide",()=>{activeSwf?.destroy();activeSwf=null;try{if(!parent?.document?.getElementById("detail")?.open)parent?.document?.getElementById("detailIcon")?.replaceChildren()}catch{}});
 window.showItem=(item,h,current)=>{
+  activeSwf?.destroy();
+  activeSwf=null;
   const theme=getComputedStyle(parent.document.documentElement);
-  for(const key of ["bg","text","surface","line","soft","accent"]){
+  for(const key of ["bg","text","surface","line","soft","accent","track"]){
     const source=({soft:"sub",accent:"blue"})[key]||key;
-    document.documentElement.style.setProperty("--"+key,theme.getPropertyValue("--"+source));
+    const val=theme.getPropertyValue("--"+source);
+    if(val)document.documentElement.style.setProperty("--"+key,val);
   }
   document.documentElement.style.colorScheme=theme.colorScheme;
   const image=$("image");
-  const url="https://www.habboassets.com/imaging/furniture/"+encodeURIComponent(item.classname)+".png";
-  $("picture").oncontextmenu=$("picture").ondragstart=event=>event.preventDefault();
+  const loading=$("loading");
+  const picture=$("picture");
+  const stage=$("stage");
+  const swfMeta=$("swfMeta");
+  const swfCanvas=$("swfCanvas");
+  const swfStates=$("swfStates");
+  const swfControls=$("swfControls");
+  const swfMenu=$("swfMenu");
+  const assetUrl="https://www.habboassets.com/imaging/furniture/"+encodeURIComponent(item.classname)+".png";
+  const iconUrl=item.revision!=null&&item.revision!==""?"https://images.habbo.com/dcr/hof_furni/"+encodeURIComponent(item.revision)+"/"+encodeURIComponent(String(item.classname).replaceAll("*","_"))+"_icon.png":null;
+  try{
+    const headerIcon=parent?.document?.getElementById("detailIcon");
+    if(headerIcon){
+      if(iconUrl){
+        const img=parent.document.createElement("img");
+        img.alt="";img.decoding="async";img.referrerPolicy="no-referrer";
+        img.style.cssText="display:block;width:auto;height:auto;max-width:40px;max-height:40px;image-rendering:pixelated";
+        img.onerror=()=>{headerIcon.textContent="◇"};
+        img.src=iconUrl;
+        headerIcon.replaceChildren(img);
+      }else{
+        headerIcon.textContent="◇";
+      }
+    }
+  }catch{}
+  picture.oncontextmenu=picture.ondragstart=event=>event.preventDefault();
+  loading.textContent="Görsel yükleniyor…";
+  loading.hidden=false;
+  image.hidden=true;
+  picture.hidden=false;
+  stage.classList.remove("iso-fallback");
+  if(swfMeta){swfMeta.hidden=true;swfMeta.textContent=""}
+  if(swfCanvas)swfCanvas.hidden=true;
+  if(swfControls)swfControls.hidden=true;
+  if(swfMenu)swfMenu.hidden=true;
   image.alt=item.name||item.classname;
-  image.onload=()=>{
-    $("loading").hidden=true;
-    image.hidden=false;
-  };
-  image.onerror=()=>{$("loading").textContent="Mobi görseli yüklenemedi."};
-  image.src=url;
+  let fallbackUsed=false;
+  function showFallback(){
+    if(swfCanvas)swfCanvas.hidden=true;
+    if(swfControls)swfControls.hidden=true;
+    if(swfMeta)swfMeta.hidden=true;
+    if(swfMenu)swfMenu.hidden=true;
+    stage.classList.add("iso-fallback");
+    picture.hidden=false;
+    loading.textContent="Görsel yükleniyor…";
+    loading.hidden=false;
+    image.hidden=true;
+    let triedIcon=false;
+    image.onload=()=>{
+      loading.hidden=true;
+      image.hidden=false;
+    };
+    image.onerror=()=>{
+      if(!triedIcon&&iconUrl){
+        triedIcon=true;
+        image.src=iconUrl;
+      }else{
+        loading.textContent="Mobi görseli yüklenemedi.";
+      }
+    };
+    image.src=assetUrl;
+  }
+  if(window.SwfViewer?.mountDetail&&swfCanvas&&item.classname&&item.revision!=null&&item.revision!==""){
+    activeSwf=window.SwfViewer.mountDetail(
+      {
+        canvas:swfCanvas,
+        rotateBtn:$("swfRotate"),
+        statesWrap:swfStates,
+        animBtn:$("swfAnim"),
+        copyBtn:$("swfCopy"),
+        downloadBtn:$("swfDownload"),
+        contextMenu:{menu:swfMenu,copyItem:$("swfMenuCopy"),downloadItem:$("swfMenuDownload")},
+        metaEl:swfMeta,
+        controlsBar:swfControls
+      },
+      item,
+      {
+        onReady:()=>{
+          stage.classList.remove("iso-fallback");
+          picture.hidden=true;
+          swfCanvas.hidden=false;
+          if(swfMeta)swfMeta.hidden=false;
+          if(swfControls)swfControls.hidden=false;
+        },
+        onFallback:()=>{
+          if(!fallbackUsed){fallbackUsed=true;showFallback()}
+        }
+      }
+    );
+  }else{
+    showFallback();
+  }
   const box=$("props");
   box.hidden=false;
   const heading=document.createElement("h2");

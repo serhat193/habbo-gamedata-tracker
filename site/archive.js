@@ -163,22 +163,29 @@ let request,detailRequest,version,loading=true
 const icons=new IntersectionObserver(entries=>{
  for(const {target,isIntersecting} of entries)if(isIntersecting&&target.isConnected){
   icons.unobserve(target)
-  target.src=target.dataset.src
+  if(!target.dataset.swfLoaded&&!target.parentElement?.classList.contains('swf-ready'))target.src=target.dataset.src
  }
 },{rootMargin:'140px'})
+const swfThumbs=window.SwfViewer?.createListLoader({maxConcurrency:4,thumbWidth:180,thumbHeight:112})
 async function get(path,signal,cache='force-cache'){
  const response=await fetch(path,{signal,cache})
  if(!response.ok)throw Error(response.status)
  return response.json()
 }
-$('detail').onclose=()=>{detailRequest?.abort();document.querySelector('iframe').removeAttribute('src')}
+$('detail').onclose=()=>{detailRequest?.abort();document.querySelector('iframe').removeAttribute('src');$('detailIcon').replaceChildren()}
 async function detail(r){
  detailRequest?.abort()
  detailRequest=new AbortController()
  const {signal}=detailRequest,h=$('hotel').value
  const frame=document.querySelector('iframe')
+ const iconBox=$('detailIcon')
+ const iconImg=document.createElement('img')
+ iconImg.alt='';iconImg.decoding='async';iconImg.referrerPolicy='no-referrer'
+ iconImg.onerror=()=>{iconBox.textContent='◇'}
+ iconImg.src='https://images.habbo.com/dcr/hof_furni/'+encodeURIComponent(r.revision)+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png'
+ iconBox.replaceChildren(iconImg)
  $('json').textContent='Özellikler yükleniyor…';$('json').hidden=false;frame.hidden=true;$('raw').disabled=true;$('raw').textContent='JSON'
- $('title').textContent=r.name||r.classname;$('sub').textContent=[h,r.classname,'ID '+r.id,'Rev '+r.revision].join(' · ')
+ $('title').textContent=r.name||r.classname;$('sub').textContent=[h,r.classname,'ID '+r.id,'Rev '+r.revision].join(' · ');$('sub').title=$('sub').textContent
  $('detail').showModal()
  try{
   const bucket=r.key.split(':').pop().slice(-2).padStart(2,'0')
@@ -188,32 +195,38 @@ async function detail(r){
   if(!raw)throw Error('missing')
   $('json').textContent=JSON.stringify(raw,null,2);$('json').hidden=true;frame.hidden=false;$('raw').disabled=false
   frame.onload=()=>{if(!signal.aborted)frame.contentWindow.showItem?.(raw,h,true)}
-  frame.src='imager.html?embed=1'
+  frame.src='imager.html?embed=1&v=swf7'
  }catch(e){if(!signal.aborted)$('json').textContent='Ayrıntılar alınamadı. Kapatıp yeniden dene.'}
 }
 function show(){
  let limit=+$('size').value,max=Math.max(1,Math.ceil(matched.length/limit)),box=$('rows')
- page=Math.max(1,Math.min(max,page));icons.disconnect();box.className=grid?'grid':'';box.replaceChildren()
+ page=Math.max(1,Math.min(max,page));icons.disconnect();swfThumbs?.reset();box.className=grid?'grid':'';box.replaceChildren()
  $('list').ariaPressed=String(!grid);$('grid').ariaPressed=String(grid)
  let k=sort[0][0];if(['name','classname'].includes(k))k='id'
  let second=k==='revision'?'id':'revision'
  if(!grid){let head=el(box,'div','','labels');for(let x of ['','Ad ve kod','Kategori',names[second],'Boyut',names[k]])el(head,'span',x)}
  for(let r of matched.slice((page-1)*limit,page*limit)){
  let row=btn(box,'',()=>detail(r));row.className='row'
- let tile=el(row,'span','','icon'),img=el(tile,'img');img.width=40;img.height=40;img.alt='';img.loading='lazy';img.decoding='async';img.onerror=()=>tile.textContent='◇'
+ let tile=el(row,'span','','icon'),img=el(tile,'img');img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.onerror=()=>tile.textContent='◇'
  icons.observe(img);img.dataset.src='https://images.habbo.com/dcr/hof_furni/'+r.revision+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png'
  let plain=!r.name||r.name.endsWith(' name')
- let title=el(row,'span',plain?r.classname:r.name)
- if(!plain)el(title,'small',r.classname)
- if(!grid&&innerWidth<=680)el(title,'small',names[second]+' '+r[second]+(r.size==='∅'?'':' · '+r.size))
- el(row,'span',label('category',r.category)||'—');el(row,'span',r[second]);el(row,'span',r.size==='∅'?'—':r.size)
- let value=el(row,'span',r[k]??'—');value.title=names[k]
  if(grid){
+  swfThumbs?.observe(tile,img,r)
+  let body=el(row,'div','','card-body')
+  let titleText=plain?r.classname:r.name
+  let title=el(body,'span',titleText,'card-title');title.title=titleText
+  if(!plain){let code=el(body,'small',r.classname,'card-code');code.title=r.classname}
   let meta=el(row,'div','','specs')
-  for(const name of ['Kategori',names[second],'Boyut',names[k]]){
-   const cell=row.children[2];cell.dataset.name=name;meta.append(cell)
-  }
- }else if(innerWidth<=680)value.prepend(names[k]+' ')
+  let cat=el(meta,'span',label('category',r.category)||'—','spec-cat');cat.title=cat.textContent
+  let sortVal=el(meta,'span',names[k]+' '+(r[k]??'—'),'spec-sort');sortVal.title=names[k]
+ }else{
+  let title=el(row,'span',plain?r.classname:r.name)
+  if(!plain)el(title,'small',r.classname)
+  if(innerWidth<=680)el(title,'small',names[second]+' '+r[second]+(r.size==='∅'?'':' · '+r.size))
+  el(row,'span',label('category',r.category)||'—');el(row,'span',r[second]);el(row,'span',r.size==='∅'?'—':r.size)
+  let value=el(row,'span',r[k]??'—');value.title=names[k]
+  if(innerWidth<=680)value.prepend(names[k]+' ')
+ }
  }
  if(!matched.length)el(box,'p','Bu koşullarda mobi bulunamadı.').style.padding='20px'
  let nav=$('pages');nav.replaceChildren()
@@ -222,7 +235,7 @@ function show(){
 }
 async function load(){
  request?.abort();request=new AbortController();loading=true;clearTimeout(timer)
- icons.disconnect();rows=[];matched=[];$('pages').replaceChildren()
+ icons.disconnect();swfThumbs?.reset();rows=[];matched=[];$('pages').replaceChildren()
  $('panel').inert=true;document.querySelector('section').inert=true
  const token=++seq;$('count').textContent='Mobiler yükleniyor…';$('rows').replaceChildren()
  try{
