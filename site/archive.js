@@ -210,8 +210,20 @@ async function detail(r){
   if(signal.aborted||!$('detail').open)return
   const raw=items[r.key]
   if(!raw)throw Error('missing')
-  $('json').textContent=JSON.stringify(raw,null,2);$('json').hidden=true;frame.hidden=false;$('raw').disabled=false
-  frame.onload=()=>{if(!signal.aborted)frame.contentWindow.showItem?.(raw,h,true)}
+  frame.style.visibility='hidden'
+  frame.onload=()=>{
+   if(signal.aborted)return
+   if(!frame.contentWindow?.showItem){
+    $('json').textContent='Görüntüleyici yüklenemedi. Kapatıp yeniden dene.'
+    return
+   }
+   $('json').textContent=JSON.stringify(raw,null,2);$('json').hidden=true;frame.hidden=false
+   frame.contentWindow.showItem(raw,h,true)
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(signal.aborted)return
+    frame.style.visibility='visible';$('raw').disabled=false
+   }))
+  }
   frame.src='imager.html?embed=1'
  }catch(e){if(!signal.aborted)$('json').textContent='Ayrıntılar alınamadı. Kapatıp yeniden dene.'}
 }

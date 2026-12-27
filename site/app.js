@@ -283,13 +283,19 @@ function showFurniture(entry){
   $("furniInfo").textContent="Yükleniyor…";
   const frame=document.createElement("iframe");
   frame.title="Mobi görseli ve özellikleri";
+  frame.style.visibility="hidden";
   frame.onload=async()=>{
     const current=await latest;
-    if(!frame.isConnected||!frame.contentWindow.showItem)return;
+    if(!frame.isConnected)return;
+    if(!frame.contentWindow?.showItem){
+      $("furniInfo").textContent="Görüntüleyici yüklenemedi. Kapatıp yeniden dene.";
+      return;
+    }
     const item=current??next??old;
     $("furniName").textContent=item.name||item.classname;
     $("furniInfo").textContent=[currentHotel,item.classname,"ID "+item.id,"Rev "+item.revision].join(" · ");
     frame.contentWindow.showItem(item,currentHotel,!!current);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{frame.style.visibility="visible"}));
   };
   frame.src="imager.html?embed=1";
   $("furniView").replaceChildren(frame);
