@@ -60,7 +60,16 @@ jobs:
             echo '{"checked":null}' > "$RUNNER_TEMP/status.json"
           fi
           test -s site/index.json
-          git add state site
+          # Keep cached revisions across hotel rollbacks. Retry unresolved entries
+          # only on the hourly scheduled run in the 03 UTC window.
+          args=(--workers 4 --limit 80)
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$(date -u +%H)" == 03 ]]; then
+            args+=(--retry-errors)
+          fi
+          if ! timeout 90s python3 build_swf_states.py "${args[@]}"; then
+            echo "::warning::Furniture state update incomplete. Keeping the last saved index."
+          fi
+          git add state site ':!state/furnistatedata.json.tmp'
           if ! git diff --cached --quiet; then
             git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Gamedata güncellendi"
             git push origin HEAD:main

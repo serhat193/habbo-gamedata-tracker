@@ -7,7 +7,7 @@ const SWF_PROXY_URL = "https://swf-proxy.serhatdenemesi123.workers.dev/?url=";
 const HABBO_FURNI_CDN = "https://images.habbo.com/dcr/hof_furni/";
 const IDB_NAME = "habbo-swf-thumb-cache";
 const IDB_STORE = "thumbnails";
-const IDB_VERSION = 4;
+const IDB_VERSION = 5;
 const MAX_CONCURRENT_REQUESTS = 4;
 const ANIMATION_FPS = 30;
 
@@ -655,25 +655,49 @@ window.SwfViewer = (() => {
     }
 
     const stateMeta = new Map();
+    const transitions = [];
     for (const el of animEls) {
       const id = numAttr(el, "id", NaN);
-      if (!Number.isFinite(id) || id < 0) continue;
+      if (!Number.isFinite(id)) continue;
+      const hasTransTo = el.hasAttribute("transitionTo");
+      const toVal = hasTransTo ? numAttr(el, "transitionTo", NaN) : NaN;
+      const fromVal = el.hasAttribute("transitionFrom") ? numAttr(el, "transitionFrom", NaN) : NaN;
+      const isTransition = hasTransTo && Number.isFinite(toVal);
       stateMeta.set(id, {
-        isTransition: el.hasAttribute("transitionTo"),
+        isTransition,
+        to: isTransition ? toVal : null,
+        from: Number.isFinite(fromVal) ? fromVal : null,
         el,
       });
+      if (isTransition) {
+        transitions.push({
+          id,
+          to: toVal,
+          from: Number.isFinite(fromVal) ? fromVal : null,
+        });
+      }
     }
     if (!stateMeta.has(0)) {
-      stateMeta.set(0, { isTransition: false, el: null });
+      stateMeta.set(0, { isTransition: false, to: null, from: null, el: null });
     }
-    const states = Array.from(stateMeta.keys()).sort((a, b) => {
-      if (a === 0) return -1;
-      if (b === 0) return 1;
-      const ta = stateMeta.get(a).isTransition ? 1 : 0;
-      const tb = stateMeta.get(b).isTransition ? 1 : 0;
-      if (ta !== tb) return ta - tb;
-      return a - b;
-    });
+    const states = Array.from(stateMeta.keys())
+      .filter((id) => !stateMeta.get(id).isTransition)
+      .sort((a, b) => a - b);
+
+    function findTransition(fromState, toState) {
+      let generic = null;
+      for (let i = 0; i < transitions.length; i++) {
+        const t = transitions[i];
+        if (t.to !== toState) continue;
+        if (t.from === fromState) return t;
+        if (t.from === null && !generic) generic = t;
+      }
+      return generic;
+    }
+
+    function hasShadowForDir(dir) {
+      return Boolean(indexedAssets.get(`${visSize}_sd_${dir}_0`));
+    }
 
     // Renkler (colors > color > colorLayer)
     const colorsById = new Map();
@@ -719,7 +743,8 @@ window.SwfViewer = (() => {
       return out;
     }
 
-    function buildScene(dir, state, colorId, partColors) {
+    function buildScene(dir, state, colorId, partColors, opts = {}) {
+      const includeShadow = opts && opts.includeShadow === false ? false : true;
       const dirEl = byNumericId(dirEls, dir);
       const dirOverrides = dirEl ? directChildren(dirEl, "layer") : [];
       const animEntry = stateMeta.get(state);
@@ -730,7 +755,7 @@ window.SwfViewer = (() => {
       let nonShadowVisibleCount = 0;
 
       // Gölge katmanı (sd)
-      const sdAsset = indexedAssets.get(`${visSize}_sd_${dir}_0`);
+      const sdAsset = includeShadow ? indexedAssets.get(`${visSize}_sd_${dir}_0`) : null;
       if (sdAsset) {
         layers.push({
           index: -1,
@@ -873,11 +898,26 @@ window.SwfViewer = (() => {
       };
     }
 
+    function getVisibleStates(dir, colorId, partColors, opts = {}) {
+      const out = [];
+      for (let i = 0; i < states.length; i++) {
+        const s = states[i];
+        const sc = buildScene(dir, s, colorId, partColors, opts);
+        if (s === 0 && !sc) continue;
+        if (sc) out.push(s);
+      }
+      return out;
+    }
+
     return {
       size: visSize,
       directions,
       states,
+      transitions,
       colorsById,
+      findTransition,
+      hasShadowForDir,
+      getVisibleStates,
       buildScene,
     };
   }
@@ -896,9 +936,36 @@ window.SwfViewer = (() => {
     return dirs[0];
   }
 
-  function renderSceneCropped(scene, frameIndex, pad = 2) {
-    const width = Math.max(1, Math.ceil(scene.bounds.width) + pad * 2);
-    const height = Math.max(1, Math.ceil(scene.bounds.height) + pad * 2);
+  function pickInitialState(model, dir, colorId, partColors, opts = {}) {
+    const candidates =
+      typeof model.getVisibleStates === "function"
+        ? model.getVisibleStates(dir, colorId, partColors, opts)
+        : model.states;
+    if (!candidates.length) return null;
+    if (candidates.includes(0)) return 0;
+
+    // Görünmez state 0 yerine en fazla dolu katmana sahip ilk durumu seç (örn. disco_c26_lightpole*)
+    let bestState = candidates[0];
+    let bestLayers = -1;
+    for (let i = 0; i < candidates.length; i++) {
+      const s = candidates[i];
+      const sc = model.buildScene(dir, s, colorId, partColors, opts);
+      if (!sc) continue;
+      let count = 0;
+      for (let j = 0; j < sc.layers.length; j++) {
+        if (!sc.layers[j].isShadow) count++;
+      }
+      if (count > bestLayers) {
+        bestLayers = count;
+        bestState = s;
+      }
+    }
+    return bestState;
+  }
+
+  function renderSceneIntoBounds(scene, frameIndex, unionBounds, pad = 2) {
+    const width = Math.max(1, Math.ceil(unionBounds.width) + pad * 2);
+    const height = Math.max(1, Math.ceil(unionBounds.height) + pad * 2);
     const canvas = createCanvas(width, height);
     const ctx = canvas.getContext("2d");
 
@@ -906,8 +973,8 @@ window.SwfViewer = (() => {
     ctx.clearRect(0, 0, width, height);
     ctx.imageSmoothingEnabled = false;
 
-    const ox = -Math.floor(scene.bounds.minX) + pad;
-    const oy = -Math.floor(scene.bounds.minY) + pad;
+    const ox = -Math.floor(unionBounds.minX) + pad;
+    const oy = -Math.floor(unionBounds.minY) + pad;
     ctx.translate(ox, oy);
 
     for (let i = 0; i < scene.layers.length; i++) {
@@ -925,6 +992,10 @@ window.SwfViewer = (() => {
     }
 
     return { canvas, ctx, width, height };
+  }
+
+  function renderSceneCropped(scene, frameIndex, pad = 2) {
+    return renderSceneIntoBounds(scene, frameIndex, scene.bounds, pad);
   }
 
   /* ------------------------------------------------------------------------
@@ -1226,6 +1297,76 @@ window.SwfViewer = (() => {
     ctx.restore();
   }
 
+  async function exportTransitionApng(segments) {
+    if (!Array.isArray(segments) || !segments.length) {
+      throw new Error("Dışa aktarılacak geçiş sahnesi yok.");
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < segments.length; i++) {
+      const sc = segments[i] && segments[i].scene;
+      if (!sc || !sc.bounds) continue;
+      if (sc.bounds.minX < minX) minX = sc.bounds.minX;
+      if (sc.bounds.minY < minY) minY = sc.bounds.minY;
+      if (sc.bounds.maxX > maxX) maxX = sc.bounds.maxX;
+      if (sc.bounds.maxY > maxY) maxY = sc.bounds.maxY;
+    }
+    const width = maxX - minX;
+    const height = maxY - minY;
+    if (!(width > 0 && height > 0)) {
+      throw new Error("Geçersiz geçiş sahne boyutu.");
+    }
+    const unionBounds = { minX, minY, maxX, maxY, width, height };
+    const encodedFrames = [];
+    let outW = 0;
+    let outH = 0;
+
+    for (let s = 0; s < segments.length && encodedFrames.length < 160; s++) {
+      const seg = segments[s];
+      if (!seg || !seg.scene) continue;
+      const sc = seg.scene;
+
+      if (seg.mode === "hold") {
+        const rendered = renderSceneIntoBounds(sc, 0, unionBounds, 2);
+        outW = rendered.width;
+        outH = rendered.height;
+        const rgba = new Uint8ClampedArray(rendered.ctx.getImageData(0, 0, outW, outH).data);
+        encodedFrames.push({ rgba, delayMs: Math.max(40, Math.round(seg.holdMs || 400)) });
+      } else {
+        const unique = [];
+        let prevSig = null;
+        const totalTicks = Math.max(1, sc.duration);
+        for (let t = 0; t < totalTicks; t++) {
+          let sig = "";
+          for (let i = 0; i < sc.layers.length; i++) {
+            const layer = sc.layers[i];
+            sig += (i ? "," : "") + (Math.floor(t / layer.repeat) % layer.frames.length);
+          }
+          if (sig === prevSig && unique.length) {
+            unique[unique.length - 1].tickCount++;
+          } else {
+            if (encodedFrames.length + unique.length >= 160) break;
+            unique.push({ tick: t, tickCount: 1 });
+            prevSig = sig;
+          }
+        }
+        for (let i = 0; i < unique.length; i++) {
+          const u = unique[i];
+          const rendered = renderSceneIntoBounds(sc, u.tick, unionBounds, 2);
+          outW = rendered.width;
+          outH = rendered.height;
+          const rgba = new Uint8ClampedArray(rendered.ctx.getImageData(0, 0, outW, outH).data);
+          const delayMs = Math.max(10, Math.round((u.tickCount * 1000) / ANIMATION_FPS));
+          encodedFrames.push({ rgba, delayMs });
+        }
+      }
+    }
+
+    return encodeApng(encodedFrames, outW, outH);
+  }
+
   function renderSceneFrame(
     ctx,
     scene,
@@ -1235,9 +1376,10 @@ window.SwfViewer = (() => {
     dpr = 1,
     pad = 12,
     allowUpscale = true,
-    showGrid = false
+    showGrid = false,
+    viewOpts = null
   ) {
-    if (!ctx || !scene || !(cssW > 0) || !(cssH > 0)) return;
+    if (!ctx || !scene || !(cssW > 0) || !(cssH > 0)) return { scale: 1 };
     const canvas = ctx.canvas;
     const targetW = Math.max(1, Math.round(cssW * dpr));
     const targetH = Math.max(1, Math.round(cssH * dpr));
@@ -1250,23 +1392,27 @@ window.SwfViewer = (() => {
     ctx.clearRect(0, 0, targetW, targetH);
     ctx.imageSmoothingEnabled = false;
 
-    const { bounds } = scene;
+    const frameBounds = (viewOpts && viewOpts.anchorBounds) || scene.bounds;
     const availW = Math.max(1, cssW - pad * 2);
     const availH = Math.max(1, cssH - pad * 2);
-    const fit = Math.min(availW / bounds.width, availH / bounds.height);
+    const fit = Math.min(availW / frameBounds.width, availH / frameBounds.height);
 
     let scale;
-    if (allowUpscale) {
+    if (viewOpts && typeof viewOpts.zoom === "number" && viewOpts.zoom > 0) {
+      scale = viewOpts.zoom;
+    } else if (allowUpscale) {
       scale = fit >= 2 ? 2 : fit >= 1 ? 1 : Math.max(0.2, fit);
     } else {
       scale = fit >= 1 ? 1 : Math.max(0.15, fit);
     }
 
     const totalScale = scale * dpr;
-    const cx = (bounds.minX + bounds.maxX) / 2;
-    const cy = (bounds.minY + bounds.maxY) / 2;
-    const ox = Math.round(targetW / 2 - cx * totalScale);
-    const oy = Math.round(targetH / 2 - cy * totalScale);
+    const cx = (frameBounds.minX + frameBounds.maxX) / 2;
+    const cy = (frameBounds.minY + frameBounds.maxY) / 2;
+    const panX = viewOpts ? Number(viewOpts.panX) || 0 : 0;
+    const panY = viewOpts ? Number(viewOpts.panY) || 0 : 0;
+    const ox = Math.round(targetW / 2 - cx * totalScale + panX * dpr);
+    const oy = Math.round(targetH / 2 - cy * totalScale + panY * dpr);
 
     if (showGrid) {
       let lineColor = "#303743";
@@ -1295,6 +1441,8 @@ window.SwfViewer = (() => {
       ctx.drawImage(f.sprite, 0, 0);
       ctx.restore();
     }
+
+    return { scale };
   }
 
   /* ------------------------------------------------------------------------
@@ -1490,9 +1638,22 @@ window.SwfViewer = (() => {
   })();
 
   function renderStaticThumbBlob(model, item, thumbWidth = 180, thumbHeight = 112) {
-    const dir = pickInitialDirection(model, item);
     const colorId = getColorId(item.classname);
-    const scene = model.buildScene(dir, 0, colorId, item.partcolors);
+    const preferredDir = pickInitialDirection(model, item);
+    const dirOrder = [
+      preferredDir,
+      ...model.directions.filter((d) => d !== preferredDir),
+    ];
+    const thumbOpts = { includeShadow: false };
+
+    let scene = null;
+    for (let i = 0; i < dirOrder.length; i++) {
+      const dir = dirOrder[i];
+      const initState = pickInitialState(model, dir, colorId, item.partcolors, thumbOpts);
+      if (initState == null) continue;
+      scene = model.buildScene(dir, initState, colorId, item.partcolors, thumbOpts);
+      if (scene) break;
+    }
     if (!scene) return Promise.resolve(null);
 
     const w = Math.max(1, Number(thumbWidth) || 180);
@@ -1511,7 +1672,7 @@ window.SwfViewer = (() => {
   }
 
   /* ------------------------------------------------------------------------
-   * Detay Popup'ı (Etkileşimli Canvas + Kontroller + Sliding State Pill)
+   * Detay Popup'ı (Etkileşimli Canvas + Geçişler + Zoom/Pan + Gölge + Kontroller)
    * ------------------------------------------------------------------------ */
   const ICON_ROTATE =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
@@ -1525,6 +1686,12 @@ window.SwfViewer = (() => {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
   const ICON_CHECK =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
+  const ICON_SHADOW =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 20 8.5 12 13 4 8.5Z"/><path class="fill" opacity=".38" d="M12 14.5 20 18 12 21.5 4 18Z"/></svg>';
+  const ICON_PREV =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>';
+  const ICON_NEXT =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 
   function setBtnAttr(btn, name, value) {
     if (btn && typeof btn.setAttribute === "function") {
@@ -1538,9 +1705,13 @@ window.SwfViewer = (() => {
       rotateBtn,
       stateBtn,
       statesWrap,
+      transBadge,
       animBtn,
+      shadowBtn,
+      zoomWrap,
       copyBtn,
       downloadBtn,
+      dlMenu,
       contextMenu,
       metaEl,
     } = elements || {};
@@ -1558,6 +1729,9 @@ window.SwfViewer = (() => {
     function hideMenu() {
       if (contextMenu && contextMenu.menu) {
         contextMenu.menu.hidden = true;
+      }
+      if (dlMenu) {
+        dlMenu.hidden = true;
       }
     }
 
@@ -1587,10 +1761,20 @@ window.SwfViewer = (() => {
         window.removeEventListener("blur", winBlurFn);
       }
       hideMenu();
-      if (canvas) canvas.oncontextmenu = null;
+      if (canvas) {
+        canvas.oncontextmenu = null;
+        canvas.ondblclick = null;
+        canvas.onpointerdown = null;
+        canvas.onpointermove = null;
+        canvas.onpointerup = null;
+        canvas.onpointercancel = null;
+        canvas.onwheel = null;
+        canvas.classList?.remove("dragging");
+      }
       if (rotateBtn) rotateBtn.onclick = null;
       if (stateBtn) stateBtn.onclick = null;
       if (animBtn) animBtn.onclick = null;
+      if (shadowBtn) shadowBtn.onclick = null;
       if (copyBtn) copyBtn.onclick = null;
       if (downloadBtn) downloadBtn.onclick = null;
       if (contextMenu) {
@@ -1599,6 +1783,9 @@ window.SwfViewer = (() => {
       }
       if (statesWrap && typeof statesWrap.replaceChildren === "function") {
         statesWrap.replaceChildren();
+      }
+      if (dlMenu && typeof dlMenu.replaceChildren === "function") {
+        dlMenu.replaceChildren();
       }
     }
 
@@ -1616,18 +1803,178 @@ window.SwfViewer = (() => {
         if (destroyed) return;
 
         const directions = model.directions;
-        const states = model.states;
         let dirIdx = Math.max(0, directions.indexOf(pickInitialDirection(model, item)));
-        let stateIdx = Math.max(0, states.indexOf(0));
+        let showShadow = true;
+        let visibleStates = [];
+        let animatedStates = new Set();
+        let dirBounds = null;
+        let stateIdx = 0;
+        let activeTransition = null;
+        let zoomMode = "fit";
+        let lastScale = 1;
+        let panX = 0;
+        let panY = 0;
+        let dragState = null;
+        let justDragged = false;
         let frame = 0;
         let playing = false;
         let exporting = false;
         let lastTick = 0;
         let scene = null;
         const stateButtons = [];
+        let compactStatesMode = false;
+        let stateSelectEl = null;
+        let stateCountEl = null;
+
+        function findSelfTransition(stateId) {
+          const dir = directions[dirIdx];
+          const opts = { includeShadow: showShadow };
+          const isPlayableTrans = (t) => {
+            if (!t) return false;
+            const sc = model.buildScene(dir, t.id, colorId, item.partcolors, opts);
+            return Boolean(sc && sc.hasAnimation);
+          };
+          if (typeof model.findTransition === "function") {
+            const t = model.findTransition(stateId, stateId);
+            if (t && (t.from === stateId || visibleStates.length === 1) && isPlayableTrans(t)) {
+              return t;
+            }
+          }
+          if (visibleStates.length === 1 && Array.isArray(model.transitions)) {
+            for (let i = 0; i < model.transitions.length; i++) {
+              const t = model.transitions[i];
+              if (isPlayableTrans(t)) return t;
+            }
+          }
+          return null;
+        }
+
+        function getTransitionPairs() {
+          const pairs = [];
+          const seen = new Set();
+          const dir = directions[dirIdx];
+          const opts = { includeShadow: showShadow };
+          const list = Array.isArray(model.transitions)
+            ? model.transitions.slice().sort((a, b) => a.to - b.to || a.id - b.id)
+            : [];
+
+          for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            const sc = model.buildScene(dir, t.id, colorId, item.partcolors, opts);
+            if (!sc || !sc.hasAnimation) continue;
+
+            let from = null;
+            let to = t.to;
+            if (t.from != null) {
+              if (!visibleStates.includes(t.from) || !visibleStates.includes(t.to)) continue;
+              from = t.from;
+            } else {
+              const toIdx = visibleStates.indexOf(t.to);
+              if (toIdx === -1) continue;
+              if (visibleStates.length === 1) {
+                from = t.to;
+              } else if (toIdx > 0) {
+                from = visibleStates[toIdx - 1];
+              } else {
+                from = visibleStates[visibleStates.length - 1];
+              }
+            }
+
+            const key = `${from}->${to}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            pairs.push({ from, to, transId: t.id });
+          }
+
+          if (pairs.length === 0 && visibleStates.length === 1) {
+            const s = visibleStates[0];
+            const selfT = findSelfTransition(s);
+            if (selfT) {
+              pairs.push({ from: s, to: s, transId: selfT.id });
+            }
+          }
+
+          pairs.sort((a, b) => a.from - b.from || a.to - b.to);
+          return pairs;
+        }
+
+        function computeDirBounds() {
+          const dir = directions[dirIdx];
+          const opts = { includeShadow: showShadow };
+          animatedStates = new Set();
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          const expand = (sc) => {
+            if (!sc || !sc.bounds) return;
+            if (sc.bounds.minX < minX) minX = sc.bounds.minX;
+            if (sc.bounds.minY < minY) minY = sc.bounds.minY;
+            if (sc.bounds.maxX > maxX) maxX = sc.bounds.maxX;
+            if (sc.bounds.maxY > maxY) maxY = sc.bounds.maxY;
+          };
+          for (let i = 0; i < visibleStates.length; i++) {
+            const sc = model.buildScene(dir, visibleStates[i], colorId, item.partcolors, opts);
+            if (sc && sc.hasAnimation) animatedStates.add(visibleStates[i]);
+            expand(sc);
+          }
+          const pairs = getTransitionPairs();
+          for (let i = 0; i < pairs.length; i++) {
+            expand(model.buildScene(dir, pairs[i].transId, colorId, item.partcolors, opts));
+          }
+          const width = maxX - minX;
+          const height = maxY - minY;
+          return width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height)
+            ? { minX, minY, maxX, maxY, width, height }
+            : null;
+        }
+
+        function refreshVisibleStates(preferredState) {
+          const dir = directions[dirIdx];
+          const opts = { includeShadow: showShadow };
+          const list =
+            typeof model.getVisibleStates === "function"
+              ? model.getVisibleStates(dir, colorId, item.partcolors, opts)
+              : model.states.slice();
+          visibleStates = list;
+          if (!visibleStates.length) {
+            animatedStates.clear();
+            dirBounds = null;
+            return false;
+          }
+
+          if (preferredState != null && visibleStates.includes(preferredState)) {
+            stateIdx = visibleStates.indexOf(preferredState);
+          } else {
+            const init = pickInitialState(model, dir, colorId, item.partcolors, opts);
+            stateIdx = Math.max(0, visibleStates.indexOf(init));
+          }
+          dirBounds = computeDirBounds();
+          return true;
+        }
+
+        function shouldUseCompactStates() {
+          const barWidth =
+            (statesWrap && statesWrap.parentElement && statesWrap.parentElement.clientWidth) ||
+            (canvas && canvas.clientWidth) ||
+            640;
+          return visibleStates.length > 19 || (visibleStates.length > 6 && barWidth < 540);
+        }
 
         function syncStatePill() {
           if (!statesWrap) return;
+          if (compactStatesMode) {
+            if (stateSelectEl) {
+              stateSelectEl.value = String(stateIdx);
+              if (stateSelectEl.dataset) {
+                stateSelectEl.dataset.anim = animatedStates.has(visibleStates[stateIdx]) ? "1" : "0";
+              }
+            }
+            if (stateCountEl) {
+              stateCountEl.textContent = `${stateIdx + 1}/${visibleStates.length}`;
+            }
+            return;
+          }
           const activeBtn = stateButtons[stateIdx];
           for (let i = 0; i < stateButtons.length; i++) {
             const btn = stateButtons[i];
@@ -1643,23 +1990,93 @@ window.SwfViewer = (() => {
 
         function buildStatePill() {
           if (!statesWrap || typeof statesWrap.replaceChildren !== "function") return;
+          compactStatesMode = shouldUseCompactStates();
+          const canTriggerSingle =
+            visibleStates.length === 1 && Boolean(findSelfTransition(visibleStates[0]));
           statesWrap.replaceChildren();
           stateButtons.length = 0;
+          stateSelectEl = null;
+          stateCountEl = null;
           if (statesWrap.dataset) {
-            statesWrap.dataset.single = states.length <= 1 ? "1" : "0";
+            statesWrap.dataset.compact = compactStatesMode ? "1" : "0";
+            statesWrap.dataset.single =
+              visibleStates.length <= 1 && !canTriggerSingle ? "1" : "0";
           }
-          for (let i = 0; i < states.length; i++) {
-            const s = states[i];
+          if (compactStatesMode) {
+            const prevBtn = document.createElement("button");
+            prevBtn.type = "button";
+            prevBtn.className = "state-step";
+            prevBtn.innerHTML = ICON_PREV;
+            prevBtn.title = "Önceki durum";
+            setBtnAttr(prevBtn, "aria-label", "Önceki durum");
+            prevBtn.disabled = visibleStates.length <= 1;
+            prevBtn.onclick = () => {
+              if (visibleStates.length <= 1) return;
+              switchToState((stateIdx - 1 + visibleStates.length) % visibleStates.length);
+            };
+
+            const wrap = document.createElement("span");
+            wrap.className = "state-select-wrap";
+
+            const sel = document.createElement("select");
+            sel.className = "state-select";
+            setBtnAttr(sel, "aria-label", "Durum seç");
+            sel.disabled = visibleStates.length <= 1;
+            for (let i = 0; i < visibleStates.length; i++) {
+              const s = visibleStates[i];
+              const opt = document.createElement("option");
+              opt.value = String(i);
+              opt.textContent = animatedStates.has(s) ? `Durum ${s} ▶` : `Durum ${s}`;
+              sel.append(opt);
+            }
+            sel.onchange = () => {
+              if (visibleStates.length <= 1) return;
+              switchToState(Number(sel.value));
+            };
+            stateSelectEl = sel;
+
+            const cnt = document.createElement("span");
+            cnt.className = "state-count";
+            stateCountEl = cnt;
+
+            wrap.append(sel, cnt);
+
+            const nextBtn = document.createElement("button");
+            nextBtn.type = "button";
+            nextBtn.className = "state-step";
+            nextBtn.innerHTML = ICON_NEXT;
+            nextBtn.title = "Sonraki durum";
+            setBtnAttr(nextBtn, "aria-label", "Sonraki durum");
+            nextBtn.disabled = visibleStates.length <= 1;
+            nextBtn.onclick = () => {
+              if (visibleStates.length <= 1) return;
+              switchToState((stateIdx + 1) % visibleStates.length);
+            };
+
+            statesWrap.append(prevBtn, wrap, nextBtn);
+            syncStatePill();
+            return;
+          }
+          for (let i = 0; i < visibleStates.length; i++) {
+            const s = visibleStates[i];
+            const isAnim = animatedStates.has(s);
             const btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = String(s);
-            if (btn.dataset) btn.dataset.state = String(s);
-            btn.disabled = states.length <= 1;
+            if (btn.dataset) {
+              btn.dataset.state = String(s);
+              if (isAnim) btn.dataset.anim = "1";
+            }
+            btn.title = canTriggerSingle
+              ? `Durum ${s} (Geçiş animasyonunu oynat)`
+              : isAnim
+                ? `Durum ${s} (Animasyonlu)`
+                : `Durum ${s}`;
+            btn.disabled = visibleStates.length <= 1 && !canTriggerSingle;
             setBtnAttr(btn, "aria-pressed", String(i === stateIdx));
             btn.onclick = () => {
-              if (states.length <= 1 || stateIdx === i) return;
-              stateIdx = i;
-              rebuildScene(true);
+              if (visibleStates.length > 1) switchToState(i);
+              else if (canTriggerSingle) switchToState(i, { allowSame: true });
             };
             statesWrap.append(btn);
             stateButtons.push(btn);
@@ -1667,11 +2084,51 @@ window.SwfViewer = (() => {
           syncStatePill();
         }
 
+        function syncZoomButtons() {
+          if (!zoomWrap || typeof zoomWrap.querySelectorAll !== "function") return;
+          const btns = zoomWrap.querySelectorAll("[data-zoom]");
+          for (let i = 0; i < btns.length; i++) {
+            const b = btns[i];
+            const val = b.dataset ? b.dataset.zoom : "";
+            const isMatch =
+              zoomMode === "fit" ? val === "fit" : String(zoomMode) === String(val);
+            setBtnAttr(b, "aria-pressed", String(isMatch));
+          }
+        }
+
+        function syncShadowButton() {
+          if (!shadowBtn) return;
+          const hasSd =
+            typeof model.hasShadowForDir === "function"
+              ? model.hasShadowForDir(directions[dirIdx])
+              : false;
+          shadowBtn.disabled = !hasSd;
+          const active = hasSd && showShadow;
+          const label = !hasSd
+            ? "Gölge katmanı yok"
+            : active
+              ? "Gölgeyi gizle"
+              : "Gölgeyi göster";
+          if (shadowBtn.dataset && shadowBtn.dataset.iconOnly === "1") {
+            shadowBtn.innerHTML = ICON_SHADOW;
+          } else {
+            shadowBtn.textContent = active ? "Gölge: Açık" : "Gölge: Kapalı";
+          }
+          shadowBtn.title = label;
+          setBtnAttr(shadowBtn, "aria-label", label);
+          setBtnAttr(shadowBtn, "aria-pressed", String(active));
+        }
+
         function updateDownloadLabel() {
           if (!downloadBtn || exporting) return;
+          const hasPairs = getTransitionPairs().length > 0;
           const isAnimExport = Boolean(playing && scene && scene.hasAnimation);
           const label = isAnimExport ? "APNG" : "PNG";
-          const title = isAnimExport ? "Animasyonlu PNG indir" : "Statik PNG indir";
+          const title = hasPairs
+            ? "İndirme seçeneklerini aç"
+            : isAnimExport
+              ? "Animasyonlu PNG indir"
+              : "Statik PNG indir";
           if (downloadBtn.dataset && downloadBtn.dataset.iconLabel === "1") {
             downloadBtn.innerHTML = `${ICON_DOWNLOAD}<span>${label}</span>`;
           } else {
@@ -1694,10 +2151,17 @@ window.SwfViewer = (() => {
             rotateBtn.disabled = directions.length < 2;
           }
           if (stateBtn) {
-            stateBtn.textContent = `Durum: ${states[stateIdx]}`;
-            stateBtn.disabled = states.length < 2;
+            const canSingle =
+              visibleStates.length === 1 && Boolean(findSelfTransition(visibleStates[0]));
+            stateBtn.textContent = `Durum: ${visibleStates[stateIdx]}`;
+            stateBtn.disabled = visibleStates.length < 2 && !canSingle;
+          }
+          if (transBadge) {
+            transBadge.hidden = getTransitionPairs().length === 0;
           }
           syncStatePill();
+          syncShadowButton();
+          syncZoomButtons();
           if (animBtn) {
             const hasAnim = Boolean(scene && scene.hasAnimation);
             const active = hasAnim && playing;
@@ -1713,7 +2177,14 @@ window.SwfViewer = (() => {
             setBtnAttr(animBtn, "aria-pressed", String(active));
           }
           if (metaEl) {
-            metaEl.textContent = `dir ${directions[dirIdx]} · state ${states[stateIdx]}`;
+            if (activeTransition) {
+              metaEl.textContent =
+                activeTransition.from === activeTransition.to
+                  ? `dir ${directions[dirIdx]} · ${activeTransition.from} → ${activeTransition.id} → ${activeTransition.to}`
+                  : `dir ${directions[dirIdx]} · ${activeTransition.from} → ${activeTransition.to}`;
+            } else {
+              metaEl.textContent = `dir ${directions[dirIdx]} · state ${visibleStates[stateIdx]}`;
+            }
           }
           updateDownloadLabel();
         }
@@ -1724,7 +2195,19 @@ window.SwfViewer = (() => {
           const cssW = rect.width || canvas.clientWidth || 320;
           const cssH = rect.height || canvas.clientHeight || 200;
           const dpr = Math.min(2, window.devicePixelRatio || 1);
-          renderSceneFrame(ctx, scene, frame, cssW, cssH, dpr, 16, true, true);
+          const result = renderSceneFrame(
+            ctx,
+            scene,
+            frame,
+            cssW,
+            cssH,
+            dpr,
+            16,
+            true,
+            true,
+            { zoom: zoomMode, panX, panY, anchorBounds: dirBounds }
+          );
+          if (result && result.scale) lastScale = result.scale;
         }
 
         function stopLoop() {
@@ -1745,8 +2228,13 @@ window.SwfViewer = (() => {
               return;
             }
             if (now - lastTick >= stepMs) {
-              frame = (frame + 1) % scene.duration;
               lastTick = now;
+              if (activeTransition && frame + 1 >= scene.duration) {
+                activeTransition = null;
+                rebuildScene(true);
+                return;
+              }
+              frame = (frame + 1) % scene.duration;
               drawCurrent();
             }
             rafId = requestAnimationFrame(tick);
@@ -1755,11 +2243,17 @@ window.SwfViewer = (() => {
         }
 
         function rebuildScene(autoPlayIfAnimated) {
-          const next = model.buildScene(directions[dirIdx], states[stateIdx], colorId, item.partcolors);
+          const dir = directions[dirIdx];
+          const stateId = activeTransition ? activeTransition.id : visibleStates[stateIdx];
+          const next = model.buildScene(dir, stateId, colorId, item.partcolors, {
+            includeShadow: showShadow,
+          });
           if (!next) return false;
           scene = next;
           frame = 0;
-          if (autoPlayIfAnimated) {
+          if (activeTransition) {
+            playing = scene.hasAnimation;
+          } else if (autoPlayIfAnimated) {
             playing = scene.hasAnimation;
           } else if (!scene.hasAnimation) {
             playing = false;
@@ -1771,9 +2265,174 @@ window.SwfViewer = (() => {
           return true;
         }
 
-        buildStatePill();
+        function switchToState(nextIdx, opts = {}) {
+          const allowSame = Boolean(opts && opts.allowSame);
+          if (nextIdx === stateIdx && !activeTransition && !allowSame) return;
+          const fromState = visibleStates[stateIdx];
+          const toState = visibleStates[nextIdx];
+          const dir = directions[dirIdx];
+          stateIdx = nextIdx;
+          const trans =
+            fromState === toState
+              ? findSelfTransition(fromState)
+              : typeof model.findTransition === "function"
+                ? model.findTransition(fromState, toState)
+                : null;
+          if (trans) {
+            const transScene = model.buildScene(dir, trans.id, colorId, item.partcolors, {
+              includeShadow: showShadow,
+            });
+            if (transScene && transScene.hasAnimation) {
+              activeTransition = { id: trans.id, from: fromState, to: toState };
+              scene = transScene;
+              frame = 0;
+              playing = true;
+              updateControls();
+              drawCurrent();
+              startLoop();
+              return;
+            }
+          }
+          activeTransition = null;
+          rebuildScene(true);
+        }
 
-        if (!rebuildScene(true)) {
+        function triggerBlobDownload(blob, suffix) {
+          if (destroyed || !blob) return;
+          const safeName = String(item.classname || "mobi").replace(/[^a-zA-Z0-9_-]/g, "_");
+          const filename = `${safeName}_dir${directions[dirIdx]}_${suffix}.png`;
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          a.style.display = "none";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+        }
+
+        async function runExport(task, suffix) {
+          if (exporting || destroyed) return;
+          exporting = true;
+          hideMenu();
+          if (downloadBtn) {
+            downloadBtn.disabled = true;
+            if (downloadBtn.dataset && downloadBtn.dataset.iconLabel === "1") {
+              downloadBtn.innerHTML = `${ICON_DOWNLOAD}<span>…</span>`;
+            } else {
+              downloadBtn.textContent = "Hazırlanıyor…";
+            }
+          }
+          try {
+            const blob = await task();
+            triggerBlobDownload(blob, suffix);
+          } catch {
+            // İndirme hatasını sessizce yut
+          } finally {
+            exporting = false;
+            if (!destroyed) {
+              if (downloadBtn) downloadBtn.disabled = false;
+              updateDownloadLabel();
+            }
+          }
+        }
+
+        function openDlMenu() {
+          if (!dlMenu || typeof dlMenu.replaceChildren !== "function") return;
+          const pairs = getTransitionPairs();
+          if (!pairs.length) {
+            doDirectDownload();
+            return;
+          }
+          dlMenu.replaceChildren();
+          const dir = directions[dirIdx];
+          const opts = { includeShadow: showShadow };
+          const curAnimated = Boolean(playing && scene && scene.hasAnimation);
+
+          const addOpt = (text, fn) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.setAttribute?.("role", "menuitem");
+            b.textContent = text;
+            b.onclick = fn;
+            dlMenu.append(b);
+          };
+
+          addOpt(curAnimated ? "Şu anki durum (APNG)" : "Şu anki kare (PNG)", () => {
+            doDirectDownload();
+          });
+
+          const addedLoops = new Set();
+          for (let i = 0; i < pairs.length; i++) {
+            const p = pairs[i];
+            const isSelf = p.from === p.to;
+            const optLabel = isSelf
+              ? `Geçiş ${p.from} → ${p.transId} → ${p.to} (APNG)`
+              : `Geçiş ${p.from} → ${p.to} (APNG)`;
+            const suffix = isSelf
+              ? `s${p.from}_t${p.transId}`
+              : `s${p.from}_to_${p.to}`;
+            addOpt(optLabel, () => {
+              runExport(async () => {
+                const scFrom = model.buildScene(dir, p.from, colorId, item.partcolors, opts);
+                const scTrans = model.buildScene(dir, p.transId, colorId, item.partcolors, opts);
+                const scTo = model.buildScene(dir, p.to, colorId, item.partcolors, opts);
+                return exportTransitionApng([
+                  { scene: scFrom, mode: "hold", holdMs: 350 },
+                  { scene: scTrans, mode: "play" },
+                  { scene: scTo, mode: "hold", holdMs: 650 },
+                ]);
+              }, suffix);
+            });
+
+            if (isSelf) continue;
+            const rev = pairs.find((q) => q.from === p.to && q.to === p.from);
+            if (rev) {
+              const loopKey = `${Math.min(p.from, p.to)}-${Math.max(p.from, p.to)}`;
+              if (!addedLoops.has(loopKey)) {
+                addedLoops.add(loopKey);
+                const a = Math.min(p.from, p.to);
+                const b = Math.max(p.from, p.to);
+                const fwd = pairs.find((q) => q.from === a && q.to === b);
+                const bwd = pairs.find((q) => q.from === b && q.to === a);
+                if (fwd && bwd) {
+                  addOpt(`Tam döngü ${a} → ${b} → ${a} (APNG)`, () => {
+                    runExport(async () => {
+                      const scA = model.buildScene(dir, a, colorId, item.partcolors, opts);
+                      const scFwd = model.buildScene(dir, fwd.transId, colorId, item.partcolors, opts);
+                      const scB = model.buildScene(dir, b, colorId, item.partcolors, opts);
+                      const scBwd = model.buildScene(dir, bwd.transId, colorId, item.partcolors, opts);
+                      return exportTransitionApng([
+                        { scene: scA, mode: "hold", holdMs: 450 },
+                        { scene: scFwd, mode: "play" },
+                        { scene: scB, mode: "hold", holdMs: 450 },
+                        { scene: scBwd, mode: "play" },
+                      ]);
+                    }, `loop_${a}_${b}`);
+                  });
+                }
+              }
+            }
+          }
+
+          dlMenu.hidden = false;
+        }
+
+        // İlk görünür yönü bul (bazı mobilerde tek yönde tüm durumlar boş olabiliyor)
+        let initialized = false;
+        const startDirIdx = dirIdx;
+        for (let attempt = 0; attempt < directions.length; attempt++) {
+          dirIdx = (startDirIdx + attempt) % directions.length;
+          if (refreshVisibleStates(null)) {
+            buildStatePill();
+            if (rebuildScene(true)) {
+              initialized = true;
+              break;
+            }
+          }
+        }
+        if (!initialized) {
           if (!destroyed && typeof onFallback === "function") onFallback();
           return;
         }
@@ -1781,29 +2440,127 @@ window.SwfViewer = (() => {
         if (typeof onReady === "function") onReady();
         if (metaEl) metaEl.hidden = false;
         syncStatePill();
+        syncZoomButtons();
         drawCurrent();
 
         if (typeof ResizeObserver !== "undefined") {
           resizeObs = new ResizeObserver(() => {
-            syncStatePill();
+            if (shouldUseCompactStates() !== compactStatesMode) {
+              buildStatePill();
+            } else {
+              syncStatePill();
+            }
             drawCurrent();
           });
           resizeObs.observe(canvas);
         }
 
+        if (zoomWrap && typeof zoomWrap.querySelectorAll === "function") {
+          const btns = zoomWrap.querySelectorAll("[data-zoom]");
+          for (let i = 0; i < btns.length; i++) {
+            const b = btns[i];
+            b.onclick = () => {
+              const val = b.dataset ? b.dataset.zoom : "fit";
+              if (val === "fit") {
+                zoomMode = "fit";
+                panX = 0;
+                panY = 0;
+              } else {
+                const n = Number(val);
+                if (Number.isFinite(n) && n > 0) zoomMode = n;
+              }
+              syncZoomButtons();
+              drawCurrent();
+            };
+          }
+        }
+
+        // Fare tekerleğiyle zoom
+        const ZOOM_STEPS = [1, 2, 3, 4];
+        canvas.onwheel = (e) => {
+          e.preventDefault();
+          if (destroyed || !scene) return;
+          const cur = typeof zoomMode === "number" ? zoomMode : Math.max(1, Math.round(lastScale));
+          let idx = ZOOM_STEPS.indexOf(cur);
+          if (idx === -1) idx = cur < 1 ? 0 : ZOOM_STEPS.length - 1;
+          idx = e.deltaY < 0 ? Math.min(ZOOM_STEPS.length - 1, idx + 1) : Math.max(0, idx - 1);
+          zoomMode = ZOOM_STEPS[idx];
+          syncZoomButtons();
+          drawCurrent();
+        };
+
+        // Sürükleyerek kaydırma (pan) — mobi ve izometrik grid aynı origin'de kilitli
+        canvas.onpointerdown = (e) => {
+          if (e.button !== 0 || destroyed || !scene) return;
+          justDragged = false;
+          dragState = {
+            id: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            origPanX: panX,
+            origPanY: panY,
+            moved: 0,
+          };
+          canvas.setPointerCapture?.(e.pointerId);
+        };
+        canvas.onpointermove = (e) => {
+          if (!dragState || e.pointerId !== dragState.id || !scene) return;
+          const dx = e.clientX - dragState.startX;
+          const dy = e.clientY - dragState.startY;
+          dragState.moved = Math.max(dragState.moved, Math.hypot(dx, dy));
+          if (dragState.moved >= 5) {
+            justDragged = true;
+            canvas.classList?.add("dragging");
+          }
+          const rect = canvas.getBoundingClientRect();
+          const maxX = Math.max(rect.width || 320, scene.bounds.width * lastScale);
+          const maxY = Math.max(rect.height || 200, scene.bounds.height * lastScale);
+          panX = Math.max(-maxX, Math.min(maxX, dragState.origPanX + dx));
+          panY = Math.max(-maxY, Math.min(maxY, dragState.origPanY + dy));
+          drawCurrent();
+        };
+        const endDrag = (e) => {
+          if (!dragState || e.pointerId !== dragState.id) return;
+          dragState = null;
+          canvas.classList?.remove("dragging");
+        };
+        canvas.onpointerup = endDrag;
+        canvas.onpointercancel = endDrag;
+
+        const triggerCycleOrSelf = () => {
+          if (visibleStates.length > 1) {
+            switchToState((stateIdx + 1) % visibleStates.length);
+          } else if (visibleStates.length === 1 && findSelfTransition(visibleStates[0])) {
+            switchToState(0, { allowSame: true });
+          }
+        };
+
+        // Çift tıkla sonraki duruma geç (geçiş animasyonu varsa 1 kez oynatır)
+        canvas.ondblclick = () => {
+          if (justDragged) {
+            justDragged = false;
+            return;
+          }
+          triggerCycleOrSelf();
+        };
+
+        if (transBadge) {
+          transBadge.onclick = () => triggerCycleOrSelf();
+        }
+
         if (rotateBtn) {
           rotateBtn.onclick = () => {
             if (directions.length < 2) return;
+            const prevState = visibleStates[stateIdx];
+            activeTransition = null;
             dirIdx = (dirIdx + 1) % directions.length;
+            refreshVisibleStates(prevState);
+            buildStatePill();
             rebuildScene(false);
           };
         }
         if (stateBtn) {
-          stateBtn.onclick = () => {
-            if (states.length < 2) return;
-            stateIdx = (stateIdx + 1) % states.length;
-            rebuildScene(true);
-          };
+          stateBtn.onclick = () => triggerCycleOrSelf();
         }
         if (animBtn) {
           animBtn.onclick = () => {
@@ -1814,6 +2571,20 @@ window.SwfViewer = (() => {
             else stopLoop();
           };
         }
+        if (shadowBtn) {
+          shadowBtn.onclick = () => {
+            if (
+              typeof model.hasShadowForDir === "function" &&
+              !model.hasShadowForDir(directions[dirIdx])
+            ) {
+              return;
+            }
+            showShadow = !showShadow;
+            dirBounds = computeDirBounds();
+            rebuildScene(false);
+          };
+        }
+
         function setCopyIcon(copied) {
           if (!copyBtn) return;
           if (copyBtn.classList && typeof copyBtn.classList.toggle === "function") {
@@ -1845,44 +2616,16 @@ window.SwfViewer = (() => {
           }
         }
 
-        async function doDownload() {
-          if (exporting || !scene || destroyed) return;
-          exporting = true;
-          if (downloadBtn) {
-            downloadBtn.disabled = true;
-            if (downloadBtn.dataset && downloadBtn.dataset.iconLabel === "1") {
-              downloadBtn.innerHTML = `${ICON_DOWNLOAD}<span>…</span>`;
-            } else {
-              downloadBtn.textContent = "Hazırlanıyor…";
-            }
-          }
-          try {
-            const animated = Boolean(playing && scene.hasAnimation);
-            const blob = await exportSceneBlob(scene, {
-              animated,
-              currentFrame: frame,
-            });
-            if (destroyed || !blob) return;
-            const safeName = String(item.classname || "mobi").replace(/[^a-zA-Z0-9_-]/g, "_");
-            const filename = `${safeName}_dir${directions[dirIdx]}_s${states[stateIdx]}.png`;
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = filename;
-            a.style.display = "none";
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1500);
-          } catch {
-            // İndirme hatasını sessizce yut
-          } finally {
-            exporting = false;
-            if (!destroyed) {
-              if (downloadBtn) downloadBtn.disabled = false;
-              updateDownloadLabel();
-            }
-          }
+        function doDirectDownload() {
+          if (!scene) return;
+          const animated = Boolean(playing && scene.hasAnimation);
+          const suffix = activeTransition
+            ? `${activeTransition.from}_to_${activeTransition.to}`
+            : `s${visibleStates[stateIdx]}`;
+          runExport(
+            () => exportSceneBlob(scene, { animated, currentFrame: frame }),
+            suffix
+          );
         }
 
         if (copyBtn) {
@@ -1892,7 +2635,15 @@ window.SwfViewer = (() => {
         }
         if (downloadBtn) {
           downloadBtn.disabled = false;
-          downloadBtn.onclick = doDownload;
+          downloadBtn.onclick = (e) => {
+            if (e && e.stopPropagation) e.stopPropagation();
+            if (dlMenu && getTransitionPairs().length > 0) {
+              if (dlMenu.hidden) openDlMenu();
+              else dlMenu.hidden = true;
+            } else {
+              doDirectDownload();
+            }
+          };
         }
         if (contextMenu && contextMenu.menu && canvas) {
           const menuEl = contextMenu.menu;
@@ -1905,12 +2656,13 @@ window.SwfViewer = (() => {
           if (contextMenu.downloadItem) {
             contextMenu.downloadItem.onclick = () => {
               hideMenu();
-              doDownload();
+              doDirectDownload();
             };
           }
           canvas.oncontextmenu = (e) => {
             e.preventDefault();
             if (destroyed || !scene) return;
+            if (dlMenu) dlMenu.hidden = true;
             if (contextMenu.downloadItem) {
               const isAnimExport = Boolean(playing && scene.hasAnimation);
               contextMenu.downloadItem.textContent = isAnimExport ? "İndir (APNG)" : "İndir (PNG)";
@@ -1927,21 +2679,29 @@ window.SwfViewer = (() => {
               menuEl.style.top = Math.round(y) + "px";
             }
           };
-          docCloseFn = (e) => {
-            if (!menuEl.hidden && !menuEl.contains?.(e.target)) hideMenu();
-          };
-          docKeyFn = (e) => {
-            if (e.key === "Escape") hideMenu();
-          };
-          winBlurFn = hideMenu;
-          if (typeof document !== "undefined" && document.addEventListener) {
-            document.addEventListener("pointerdown", docCloseFn);
-            document.addEventListener("click", docCloseFn);
-            document.addEventListener("keydown", docKeyFn);
+        }
+
+        docCloseFn = (e) => {
+          if (contextMenu && contextMenu.menu && !contextMenu.menu.hidden) {
+            if (!contextMenu.menu.contains?.(e.target)) contextMenu.menu.hidden = true;
           }
-          if (typeof window !== "undefined" && window.addEventListener) {
-            window.addEventListener("blur", winBlurFn);
+          if (dlMenu && !dlMenu.hidden) {
+            if (!dlMenu.contains?.(e.target) && e.target !== downloadBtn && !downloadBtn?.contains?.(e.target)) {
+              dlMenu.hidden = true;
+            }
           }
+        };
+        docKeyFn = (e) => {
+          if (e.key === "Escape") hideMenu();
+        };
+        winBlurFn = hideMenu;
+        if (typeof document !== "undefined" && document.addEventListener) {
+          document.addEventListener("pointerdown", docCloseFn);
+          document.addEventListener("click", docCloseFn);
+          document.addEventListener("keydown", docKeyFn);
+        }
+        if (typeof window !== "undefined" && window.addEventListener) {
+          window.addEventListener("blur", winBlurFn);
         }
       } catch {
         if (!destroyed && typeof onFallback === "function") {
@@ -2089,9 +2849,11 @@ window.SwfViewer = (() => {
     buildSwfUrl,
     buildIconUrl,
     pickInitialDirection,
+    pickInitialState,
     trimCanvasTransparent,
     parseSwf,
     exportSceneBlob,
+    exportTransitionApng,
     copySceneFrame,
     mountDetail,
     createListLoader,

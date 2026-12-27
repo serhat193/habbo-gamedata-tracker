@@ -23,6 +23,10 @@ window.showItem=(item,h,current)=>{
   const swfMeta=$("swfMeta");
   const swfCanvas=$("swfCanvas");
   const swfStates=$("swfStates");
+  const swfTransBadge=$("swfTransBadge");
+  const swfShadow=$("swfShadow");
+  const swfZoom=$("swfZoom");
+  const swfDlMenu=$("swfDlMenu");
   const swfControls=$("swfControls");
   const swfMenu=$("swfMenu");
   const assetUrl="https://www.habboassets.com/imaging/furniture/"+encodeURIComponent(item.classname)+".png";
@@ -50,12 +54,18 @@ window.showItem=(item,h,current)=>{
   stage.classList.remove("iso-fallback");
   if(swfMeta){swfMeta.hidden=true;swfMeta.textContent=""}
   if(swfCanvas)swfCanvas.hidden=true;
+  if(swfZoom)swfZoom.hidden=true;
+  if(swfTransBadge)swfTransBadge.hidden=true;
+  if(swfDlMenu)swfDlMenu.hidden=true;
   if(swfControls)swfControls.hidden=true;
   if(swfMenu)swfMenu.hidden=true;
   image.alt=item.name||item.classname;
   let fallbackUsed=false;
   function showFallback(){
     if(swfCanvas)swfCanvas.hidden=true;
+    if(swfZoom)swfZoom.hidden=true;
+    if(swfTransBadge)swfTransBadge.hidden=true;
+    if(swfDlMenu)swfDlMenu.hidden=true;
     if(swfControls)swfControls.hidden=true;
     if(swfMeta)swfMeta.hidden=true;
     if(swfMenu)swfMenu.hidden=true;
@@ -85,9 +95,13 @@ window.showItem=(item,h,current)=>{
         canvas:swfCanvas,
         rotateBtn:$("swfRotate"),
         statesWrap:swfStates,
+        transBadge:swfTransBadge,
         animBtn:$("swfAnim"),
+        shadowBtn:swfShadow,
+        zoomWrap:swfZoom,
         copyBtn:$("swfCopy"),
         downloadBtn:$("swfDownload"),
+        dlMenu:swfDlMenu,
         contextMenu:{menu:swfMenu,copyItem:$("swfMenuCopy"),downloadItem:$("swfMenuDownload")},
         metaEl:swfMeta,
         controlsBar:swfControls
@@ -98,6 +112,7 @@ window.showItem=(item,h,current)=>{
           stage.classList.remove("iso-fallback");
           picture.hidden=true;
           swfCanvas.hidden=false;
+          if(swfZoom)swfZoom.hidden=false;
           if(swfMeta)swfMeta.hidden=false;
           if(swfControls)swfControls.hidden=false;
         },

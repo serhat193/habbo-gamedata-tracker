@@ -7,9 +7,11 @@ const fields={
 'Kullanım':{cansiton:'Oturulabilir',canlayon:'Yatılabilir',canstandon:'Üzerinde durulabilir',canputstuffon:'Üzerine eşya konabilir',tradeable:'Takas edilebilir',recyclable:'Geri dönüştürülebilir',canrelink:'Yeniden bağlanabilir'},
 'Satış ve kiralama':{buyout:'Satın alınabilir',offerid:'Teklif ID',bc:'BC',bcofferid:'BC ID',rentbuyout:'Kiralanabilir',rentofferid:'Kira ID'},
 'Boyut ve görünüm':{size:'Boyut',xdim:'En',ydim:'Boy',area:'Alan',height:'Yükseklik',defaultdir:'Varsayılan yön',colors:'Parça renk sayısı'},
+'Durumlar ve animasyon':{statecount:'Durum sayısı',maxstate:'En yüksek state ID',states:'State ID',hastransition:'Geçiş animasyonu',animated:'Animasyonlu',idleanimated:'Sabit animasyonlu'},
 'Teknik bilgiler':{specialtype:'Özel tür',kind:'Parametre biçimi',parts:'Parametre sayısı',customparams:'Parametre içeriği',excludeddynamic:'Dinamik dışı'}}
 const names=Object.assign({name:'Ad',classname:'Mobi kodu'},...Object.values(fields))
-const facets=['type','category','furniline','environment','size','kind'],bools='rare cansiton canlayon canstandon canputstuffon tradeable recyclable canrelink buyout bc rentbuyout excludeddynamic'.split(' ')
+const multiFacets=['states']
+const facets=['type','category','furniline','environment','size','states','kind'],bools='rare cansiton canlayon canstandon canputstuffon tradeable recyclable canrelink buyout bc rentbuyout excludeddynamic hastransition animated idleanimated'.split(' ')
 const sortKeys=Object.keys(names).filter(k=>![...facets,...bools,'customparams'].includes(k))
 const words={...categories,dimmer:'Işık ayarı',extras:'Ekstralar',fortuna:'Fortuna',roller:'Silindir',wired_add_on:'Düzenek eklentisi',room:'Yer mobisi',wall:'Duvar mobisi','∅':'Tanımsız'}
 const ops={all:'Tümü',eq:'Eşit',ne:'Eşit değil',gt:'Büyük',ge:'Büyük eşit',lt:'Küçük',le:'Küçük eşit',range:'Arasında',has:'Değeri var',empty:'Değeri yok'}
@@ -26,6 +28,7 @@ const val=(r,k)=>r[k]??'∅',label=(k,x)=>['category','type'].includes(k)?words[
 let selected={}
 function test(r,k){
  let a=f[k],v=r[k]
+ if(multiFacets.includes(k))return r.stateList.some(x=>selected[k].has(x))
  if(facets.includes(k))return selected[k].has(val(r,k))||(k==='size'&&rotate&&selected[k].has(r.ydim+' × '+r.xdim))
  if(bools.includes(k))return a==='nil'?v==null:v===(a==='yes')
  let [op,b,c]=a,empty=v==null||v===''||(k.endsWith('offerid')&&v===-1)
@@ -61,7 +64,7 @@ function build(){
  let field=el(d,'div','','field');field.dataset.key=k
  if(facets.includes(k)){
  let sub=el(field,'details'),sum=el(sub,'summary',t);sub.open=!!f[k]
- let values=[...new Set(rows.map(r=>val(r,k)))].sort((a,b)=>tr.compare(label(k,a),label(k,b)))
+ let values=[...new Set(multiFacets.includes(k)?rows.flatMap(r=>r.stateList):rows.map(r=>val(r,k)))].sort((a,b)=>k==='states'?(a==='∅'?1:b==='∅'?-1:Number(a)-Number(b)):tr.compare(label(k,a),label(k,b)))
  let input=el(sub,'input');input.placeholder=t+' ara';input.style.width='100%';input.hidden=values.length<9
  let box=el(sub,'div','','opts');refs[k]={sum,items:[]};sub.ontoggle=()=>{if(sub.open&&sub.isConnected&&!loading)updateCounts(k)}
  for(let x of values){let l=el(box,'label'),a=el(l,'input');a.type='checkbox';a.checked=f[k]?.includes(x);el(l,'span',label(k,x));let num=el(l,'small')
@@ -89,7 +92,10 @@ function build(){
 $('find').oninput=()=>{let x=norm($('find').value);for(let d of $('filters').children){let any=false;for(let a of d.querySelectorAll('.field')){let k=a.dataset.key;a.hidden=!norm(names[k]+' '+k+' '+d.dataset.title).includes(x);if(!a.hidden)any=true}d.hidden=!any;if(x&&any)d.open=true}}
 function updateCounts(k,extras){
  const counts=new Map()
- const count=r=>{let v=val(r,k);counts.set(v,(counts.get(v)||0)+1)}
+ const count=r=>{
+  if(multiFacets.includes(k)){for(const v of r.stateList)counts.set(v,(counts.get(v)||0)+1)}
+  else{let v=val(r,k);counts.set(v,(counts.get(v)||0)+1)}
+ }
  matched.forEach(count)
  if(extras)extras.forEach(count)
  else if(f[k]){
@@ -195,7 +201,7 @@ async function detail(r){
   if(!raw)throw Error('missing')
   $('json').textContent=JSON.stringify(raw,null,2);$('json').hidden=true;frame.hidden=false;$('raw').disabled=false
   frame.onload=()=>{if(!signal.aborted)frame.contentWindow.showItem?.(raw,h,true)}
-  frame.src='imager.html?embed=1&v=swf7'
+  frame.src='imager.html?embed=1&v=swf14'
  }catch(e){if(!signal.aborted)$('json').textContent='Ayrıntılar alınamadı. Kapatıp yeniden dene.'}
 }
 function show(){
@@ -243,7 +249,7 @@ async function load(){
  const {signal}=request
  const index=await get('index.json',signal,'no-cache')
  version=index[h].furnidata.hash
- const data=await get('archive/'+h+'.json?v=1-'+version,signal)
+ const data=await get('archive/'+h+'.json?v=5-'+(index[h].furnidata.archiveHash||version),signal)
  if(token!==seq)return
  rows=data.rows.map(values=>{
  const [key,mask,known,colors]=values
@@ -254,6 +260,7 @@ async function load(){
  r.tokens=s?s.split(',').map(x=>x.trim()):[];r.parts=r.tokens.length
  r.kind=!s?'Boş':r.tokens.every(x=>/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(x))?(r.parts===1?'Tek sayı':'Çoklu sayı'):'Metin veya karma'
 
+ r.stateList=r.states?String(r.states).split(','):['∅']
  if(r.xdim!=null&&r.ydim!=null){r.area=r.xdim*r.ydim;r.size=r.xdim+' × '+r.ydim}
  for(let k of facets)if(!r[k])r[k]='∅'
  r.query=norm([r.name,r.classname,r.id].join(' '));return r
