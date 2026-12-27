@@ -46,6 +46,14 @@ MAX_INFLATED_BYTES = 64 * 1024 * 1024
 MAX_BINARY_BYTES = 8 * 1024 * 1024
 REQUEST_TIMEOUT = 15
 CHECKPOINT_EVERY = 500
+# Exact legacy revisions only. Later revisions must still be discovered.
+SKIP_REVISIONS = frozenset({
+    "BattleShip:0", "Chess:0", "Poker:0", "TicTacToe:0",
+    "ads_clwall3:34082", "floortile:0", "h25_monkeybzn_pole:73253",
+    "horse_hairdye_04_horsesho:40239", "kinkysofa:11551",
+    "nft_china_light:70317", "post.it.vd:0", "post.it:0",
+    "poster:56783", "soft_jaggara_norja:437", "ticket:0",
+})
 RETRY_DELAYS = (1.5, 3.0, 6.0)
 RATE_LIMIT_PAUSE = 2.0
 
@@ -441,9 +449,10 @@ def main(argv: list[str] | None = None) -> int:
             del cache[k]
         pruned = len(stale)
 
-    missing = [k for k in active_keys if k not in cache]
+    eligible = [k for k in active_keys if k not in SKIP_REVISIONS]
+    missing = [k for k in eligible if k not in cache]
     if args.retry_errors:
-        missing.extend(k for k in active_keys if k in cache and cache[k] is None)
+        missing.extend(k for k in eligible if k in cache and cache[k] is None)
     if args.limit > 0:
         missing = missing[: args.limit]
 

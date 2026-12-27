@@ -262,6 +262,21 @@ class SwfStatesTests(unittest.TestCase):
         self.assertFalse(r1_legacy[2] & ht_bit)
         self.assertFalse(r1_legacy[2] & idle_bit)
 
+    def test_legacy_exclusions_are_revision_specific(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "states.json"
+            legacy = build_swf_states.SKIP_REVISIONS
+            self.assertEqual(len(legacy), 15)
+            path.write_text(json.dumps(dict.fromkeys(legacy | {"other:0"})))
+            with (
+                mock.patch.object(build_swf_states, "collect_active_keys",
+                                  return_value=sorted(legacy | {"Chess:1", "other:0"})),
+                mock.patch.object(build_swf_states, "fetch_and_parse",
+                                  side_effect=lambda k, delay: (k, "ok", [[0], [], 0])) as fetch,
+            ):
+                build_swf_states.main(["--output", str(path), "--retry-errors", "--limit", "80"])
+                self.assertCountEqual([call.args[0] for call in fetch.call_args_list], ["Chess:1", "other:0"])
+
     def test_retry_prioritizes_new_keys_and_preserves_cached_revisions(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "states.json"
