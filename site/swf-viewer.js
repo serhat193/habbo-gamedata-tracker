@@ -781,6 +781,77 @@ window.SwfViewer = (() => {
       scoreTags.length > 0 ||
       timerTags.length > 0;
 
+    // Parçacık sistemleri (<particlesystems> - havai fişekler vb.)
+    const psEls = queryAll("particlesystem");
+    const chosenPs =
+      psEls.find((el) => numAttr(el, "size", 0) === visSize) || psEls[0] || null;
+    const particleSystems = new Map();
+    if (chosenPs) {
+      const offsetY = numAttr(chosenPs, "offset_y", 70);
+      const hasBlendAttr = chosenPs.hasAttribute("blend");
+      const rawBlend = hasBlendAttr ? parseFloat(chosenPs.getAttribute("blend") || "1") : 1;
+      const blend = Number.isFinite(rawBlend) ? Math.max(0.05, Math.min(1, rawBlend)) : 1;
+      const emEls = directChildren(chosenPs, "emitter");
+      for (let e = 0; e < emEls.length; e++) {
+        const em = emEls[e];
+        const emId = numAttr(em, "id", 2);
+        const spriteId = numAttr(em, "sprite_id", -1);
+        const fuseTime = Math.max(0, numAttr(em, "fuse_time", 15));
+        const maxParticles = Math.max(1, Math.min(800, numAttr(em, "max_num_particles", 150)));
+        const perFrame = Math.max(1, Math.min(80, numAttr(em, "particles_per_frame", 15)));
+        const burstPulse = Math.max(1, numAttr(em, "burst_pulse", 1));
+        const simEl = directChildren(em, "simulation")[0] || null;
+        const force = parseFloat(simEl?.getAttribute("force") || "300") || 0;
+        const direction = parseFloat(simEl?.getAttribute("direction") || "-1") || -1;
+        const energy = parseFloat(simEl?.getAttribute("energy") || "120") || 120;
+        const shape = String(simEl?.getAttribute("shape") || "sphere").toLowerCase();
+        const gravity = parseFloat(simEl?.getAttribute("gravity") || "20") || 0;
+        const airfriction = Math.max(
+          0,
+          Math.min(0.5, parseFloat(simEl?.getAttribute("airfriction") || "0.15") || 0)
+        );
+        const pContainer = directChildren(em, "particles")[0] || null;
+        const pEls = pContainer ? directChildren(pContainer, "particle") : [];
+        const particles = [];
+        for (let p = 0; p < pEls.length; p++) {
+          const pEl = pEls[p];
+          const lifetime = Math.max(10, numAttr(pEl, "lifetime", 100));
+          const fade = pEl.getAttribute("fade") !== "false";
+          const isEmitter = pEl.getAttribute("is_emitter") === "true";
+          const fEls = directChildren(pEl, "frame");
+          const frames = [];
+          for (let f = 0; f < fEls.length; f++) {
+            const fname = (fEls[f].getAttribute("name") || "").trim();
+            if (!fname) continue;
+            const sprite = resolvedAssets.get(fname)?.sprite || findSpriteCanvas(fname);
+            if (sprite) frames.push(sprite);
+          }
+          if (frames.length) {
+            particles.push({ lifetime, fade, isEmitter, frames });
+          }
+        }
+        if (particles.length) {
+          particleSystems.set(emId, {
+            id: emId,
+            spriteId,
+            offsetY,
+            blend,
+            fuseTime,
+            maxParticles,
+            perFrame,
+            burstPulse,
+            force,
+            direction,
+            energy,
+            shape,
+            gravity,
+            airfriction,
+            particles,
+          });
+        }
+      }
+    }
+
     function resolveLayerColors(colorId, partColors) {
       if (colorId != null && colorsById.has(String(colorId))) {
         return colorsById.get(String(colorId));
@@ -1036,6 +1107,7 @@ window.SwfViewer = (() => {
       colorsById,
       layerTags,
       specialTags,
+      particleSystems: particleSystems.size ? particleSystems : null,
       findTransition,
       hasShadowForDir,
       getVisibleStates,
@@ -1101,6 +1173,9 @@ window.SwfViewer = (() => {
 
     for (let i = 0; i < scene.layers.length; i++) {
       const layer = scene.layers[i];
+      if (viewOpts && viewOpts.skipLayerIndex != null && layer.index === viewOpts.skipLayerIndex) {
+        continue;
+      }
       const f = layer.frames[Math.floor(frameIndex / layer.repeat) % layer.frames.length];
       if (!f) continue;
 
@@ -1489,6 +1564,199 @@ window.SwfViewer = (() => {
     return encodeApng(encodedFrames, outW, outH);
   }
 
+  function createParticleRunner(ps, rocketLayer) {
+    let tick = 0;
+    let emitted = 0;
+    let cooldown = 0;
+    let particles = [];
+    let trail = [];
+    let rocketOffsetY = 0;
+    let rocketVy = ps.direction * (ps.energy / 11);
+    let burstY = -ps.offsetY;
+
+    function reset() {
+      tick = 0;
+      emitted = 0;
+      cooldown = 0;
+      particles = [];
+      trail = [];
+      rocketOffsetY = 0;
+      rocketVy = ps.direction * (ps.energy / 11);
+      burstY = -ps.offsetY;
+    }
+
+    function step() {
+      tick++;
+      if (tick < ps.fuseTime) {
+        rocketOffsetY += rocketVy;
+        rocketVy = rocketVy * (1 - ps.airfriction * 0.25) + ps.gravity / 60;
+      } else if (tick === ps.fuseTime) {
+        burstY = -ps.offsetY + rocketOffsetY;
+      }
+
+      if (tick >= ps.fuseTime && emitted < ps.maxParticles) {
+        if ((tick - ps.fuseTime) % ps.burstPulse === 0) {
+          const n = Math.min(ps.perFrame, ps.maxParticles - emitted);
+          const baseV = (ps.force > 0 ? ps.force : ps.energy) / 16;
+          for (let i = 0; i < n; i++) {
+            const tpl = ps.particles[Math.floor(Math.random() * ps.particles.length)];
+            let vx;
+            let vy;
+            if (ps.shape === "cone") {
+              const center = ps.direction > 0 ? Math.PI / 2 : -Math.PI / 2;
+              const angle = center + (Math.random() * 2 - 1) * 1.15;
+              const r = baseV * (0.4 + Math.random() * 0.8);
+              vx = Math.cos(angle) * r * 1.25;
+              vy = Math.sin(angle) * r * 0.55;
+            } else if (ps.shape === "plane") {
+              const angle = Math.random() * Math.PI * 2;
+              const r = baseV * (0.82 + Math.random() * 0.24);
+              vx = Math.cos(angle) * r;
+              vy = Math.sin(angle) * r * 0.5;
+            } else {
+              const theta = Math.random() * Math.PI * 2;
+              const cosPhi = Math.random() * 2 - 1;
+              const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
+              const r = baseV * (0.55 + Math.random() * 0.5);
+              vx = sinPhi * Math.cos(theta) * r;
+              vy = cosPhi * r * 0.88;
+            }
+            const maxLife = Math.max(10, Math.round(tpl.lifetime * (0.65 + Math.random() * 0.55)));
+            particles.push({
+              x: 0,
+              y: burstY,
+              vx,
+              vy,
+              age: 0,
+              maxLife,
+              fade: tpl.fade,
+              isEmitter: tpl.isEmitter,
+              frames: tpl.frames,
+              phase: Math.floor(Math.random() * tpl.frames.length),
+            });
+            emitted++;
+          }
+        }
+      }
+
+      const g = ps.gravity / 48;
+      const damp = 1 - ps.airfriction;
+      const trailDecay = Math.max(0.55, Math.min(0.92, ps.blend < 0.7 ? 0.72 : ps.blend));
+      const nextParticles = [];
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (ps.blend < 1 && trail.length < 900) {
+          const sp =
+            p.frames[Math.min(p.frames.length - 1, Math.floor((p.age / p.maxLife) * p.frames.length))];
+          if (sp) {
+            trail.push({ x: p.x, y: p.y, sprite: sp, alpha: 0.75, decay: trailDecay, life: 7 });
+          }
+        }
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += g;
+        p.vx *= damp;
+        p.vy *= damp;
+        p.age++;
+        if (p.isEmitter && p.age % 3 === 0 && particles.length + nextParticles.length < 400) {
+          nextParticles.push({
+            x: p.x,
+            y: p.y,
+            vx: (Math.random() - 0.5) * 1.6,
+            vy: (Math.random() - 0.5) * 1.6,
+            age: 0,
+            maxLife: 10,
+            fade: true,
+            isEmitter: false,
+            frames: p.frames,
+          });
+        }
+        if (p.age < p.maxLife) {
+          nextParticles.push(p);
+        }
+      }
+      particles = nextParticles;
+
+      if (trail.length) {
+        const nextTrail = [];
+        for (let i = 0; i < trail.length; i++) {
+          const t = trail[i];
+          t.alpha *= t.decay;
+          t.life--;
+          if (t.life > 0 && t.alpha > 0.02) nextTrail.push(t);
+        }
+        trail = nextTrail;
+      }
+
+      if (emitted >= ps.maxParticles && particles.length === 0 && trail.length === 0) {
+        cooldown++;
+        if (cooldown >= 16) reset();
+      }
+    }
+
+    function draw(ctx, ox, oy, scale, frameIndex = 0) {
+      if (!ctx || !(scale > 0)) return;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+
+      if (tick < ps.fuseTime && rocketLayer && rocketLayer.frames.length) {
+        const rf =
+          rocketLayer.frames[Math.floor(frameIndex / rocketLayer.repeat) % rocketLayer.frames.length];
+        if (rf) {
+          ctx.save();
+          ctx.globalAlpha = rocketLayer.alpha;
+          ctx.globalCompositeOperation = rocketLayer.compositeOp || "source-over";
+          ctx.translate(
+            Math.round(ox + (rf.x + (rf.flipH ? rf.sprite.width : 0)) * scale),
+            Math.round(oy + (rf.y + rocketOffsetY + (rf.flipV ? rf.sprite.height : 0)) * scale)
+          );
+          ctx.scale((rf.flipH ? -1 : 1) * scale, (rf.flipV ? -1 : 1) * scale);
+          ctx.drawImage(rf.sprite, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < trail.length; i++) {
+        const t = trail[i];
+        const sp = t.sprite;
+        ctx.globalAlpha = Math.max(0, Math.min(1, t.alpha));
+        ctx.drawImage(
+          sp,
+          Math.round(ox + (t.x - sp.width / 2) * scale),
+          Math.round(oy + (t.y - sp.height / 2) * scale),
+          Math.max(1, Math.round(sp.width * scale)),
+          Math.max(1, Math.round(sp.height * scale))
+        );
+      }
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const progress = p.age / p.maxLife;
+        const sp =
+          p.frames.length <= 6
+            ? p.frames[(Math.floor(p.age / 2) + (p.phase || 0)) % p.frames.length]
+            : p.frames[Math.min(p.frames.length - 1, Math.floor(progress * p.frames.length))];
+        if (!sp) continue;
+        if (p.fade) {
+          ctx.globalAlpha = progress < 0.6 ? 1 : Math.max(0, 1 - (progress - 0.6) / 0.4);
+        } else {
+          ctx.globalAlpha = progress < 0.85 ? 1 : Math.max(0, 1 - (progress - 0.85) / 0.15);
+        }
+        ctx.drawImage(
+          sp,
+          Math.round(ox + (p.x - sp.width / 2) * scale),
+          Math.round(oy + (p.y - sp.height / 2) * scale),
+          Math.max(1, Math.round(sp.width * scale)),
+          Math.max(1, Math.round(sp.height * scale))
+        );
+      }
+      ctx.restore();
+    }
+
+    return { reset, step, draw };
+  }
+
   function renderSceneFrame(
     ctx,
     scene,
@@ -1501,7 +1769,7 @@ window.SwfViewer = (() => {
     showGrid = false,
     viewOpts = null
   ) {
-    if (!ctx || !scene || !(cssW > 0) || !(cssH > 0)) return { scale: 1 };
+    if (!ctx || !scene || !(cssW > 0) || !(cssH > 0)) return { scale: 1, ox: 0, oy: 0, totalScale: dpr };
     const canvas = ctx.canvas;
     const targetW = Math.max(1, Math.round(cssW * dpr));
     const targetH = Math.max(1, Math.round(cssH * dpr));
@@ -1552,6 +1820,9 @@ window.SwfViewer = (() => {
 
     for (let i = 0; i < scene.layers.length; i++) {
       const layer = scene.layers[i];
+      if (viewOpts && viewOpts.skipLayerIndex != null && layer.index === viewOpts.skipLayerIndex) {
+        continue;
+      }
       const f = layer.frames[Math.floor(frameIndex / layer.repeat) % layer.frames.length];
       if (!f) continue;
 
@@ -1564,7 +1835,7 @@ window.SwfViewer = (() => {
       ctx.restore();
     }
 
-    return { scale };
+    return { scale, ox, oy, totalScale };
   }
 
   /* ------------------------------------------------------------------------
@@ -2095,6 +2366,8 @@ window.SwfViewer = (() => {
         let exporting = false;
         let lastTick = 0;
         let scene = null;
+        let particleRunner = null;
+        let particleSkipLayer = null;
         const stateButtons = [];
         let compactStatesMode = false;
         let stateSelectEl = null;
@@ -2189,12 +2462,27 @@ window.SwfViewer = (() => {
           };
           for (let i = 0; i < visibleStates.length; i++) {
             const sc = model.buildScene(dir, visibleStates[i], colorId, item.partcolors, opts);
-            if (sc && sc.hasAnimation) animatedStates.add(visibleStates[i]);
+            if (
+              (sc && sc.hasAnimation) ||
+              (model.particleSystems && model.particleSystems.has(visibleStates[i]))
+            ) {
+              animatedStates.add(visibleStates[i]);
+            }
             expand(sc);
           }
           const pairs = getTransitionPairs();
           for (let i = 0; i < pairs.length; i++) {
             expand(model.buildScene(dir, pairs[i].transId, colorId, item.partcolors, opts));
+          }
+          if (model.particleSystems && model.particleSystems.size) {
+            let maxReachY = 180;
+            for (const ps of model.particleSystems.values()) {
+              const reach = ps.offsetY + Math.min(160, (ps.energy / 11) * ps.fuseTime * 0.75) + 100;
+              if (reach > maxReachY) maxReachY = reach;
+            }
+            if (-maxReachY < minY) minY = -maxReachY;
+            if (-125 < minX) minX = -125;
+            if (125 > maxX) maxX = 125;
           }
           const width = maxX - minX;
           const height = maxY - minY;
@@ -2479,9 +2767,18 @@ window.SwfViewer = (() => {
             16,
             true,
             true,
-            { zoom: zoomMode, panX, panY, anchorBounds: dirBounds }
+            {
+              zoom: zoomMode,
+              panX,
+              panY,
+              anchorBounds: dirBounds,
+              skipLayerIndex: particleRunner ? particleSkipLayer : null,
+            }
           );
           if (result && result.scale) lastScale = result.scale;
+          if (particleRunner && result && result.totalScale) {
+            particleRunner.draw(ctx, result.ox, result.oy, result.totalScale, frame);
+          }
         }
 
         function stopLoop() {
@@ -2514,6 +2811,9 @@ window.SwfViewer = (() => {
                 return;
               }
               frame = (frame + steps) % scene.duration;
+              if (particleRunner) {
+                for (let s = 0; s < steps; s++) particleRunner.step();
+              }
               drawCurrent();
             }
             rafId = requestAnimationFrame(tick);
@@ -2528,6 +2828,16 @@ window.SwfViewer = (() => {
           if (!next) return false;
           scene = next;
           frame = 0;
+          const psCfg = model.particleSystems ? model.particleSystems.get(stateId) : null;
+          if (psCfg) {
+            const rocketLayer = scene.layers.find((l) => l.index === psCfg.spriteId) || null;
+            particleRunner = createParticleRunner(psCfg, rocketLayer);
+            particleSkipLayer = psCfg.spriteId >= 0 ? psCfg.spriteId : null;
+            scene.hasAnimation = true;
+          } else {
+            particleRunner = null;
+            particleSkipLayer = null;
+          }
           if (activeTransition) {
             playing = scene.hasAnimation;
           } else if (autoPlayIfAnimated) {

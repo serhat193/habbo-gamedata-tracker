@@ -404,7 +404,7 @@ async function detail(r){
    }
    startFrame()
   }
-  frame.src='imager.html?embed=1&v=swf19'
+  frame.src='imager.html?embed=1&v=swf22'
  }
 
  if(window.SwfViewer?.prefetchSwf){
