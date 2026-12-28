@@ -46,14 +46,14 @@ body{background:var(--bg);color:var(--text)}
 .state-pill::before{content:"";position:absolute;top:3px;bottom:3px;left:0;width:var(--pill-w,0px);transform:translateX(var(--pill-x,0px));background:var(--surface);box-shadow:0 1px 3px #0002;border-radius:6px;transition:transform .2s cubic-bezier(.2,.7,.2,1),width .2s cubic-bezier(.2,.7,.2,1);z-index:0;pointer-events:none}
 .state-pill[data-compact="1"]{overflow:visible;gap:2px;padding:3px;flex:0 0 auto}
 .state-pill[data-compact="1"]::before{display:none}
-#swfControls .state-pill .state-step{width:28px;min-width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--soft);flex:none}
+#swfControls .state-pill .state-step{width:28px;min-width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--soft);flex:none}
 #swfControls .state-pill .state-step:hover:not(:disabled){background:var(--track,var(--line));color:var(--text)}
 .state-select-wrap{display:inline-flex;align-items:center;gap:6px;padding:0 4px}
-.state-select{appearance:auto;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;height:28px;padding:0 8px;font:600 12px/1 Consolas,"Cascadia Mono",monospace;cursor:pointer;min-width:68px}
+.state-select{appearance:auto;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;height:28px;min-height:0;padding:0 8px;font:600 12px/1 Consolas,"Cascadia Mono",monospace;cursor:pointer;min-width:68px}
 .state-select:hover,.state-select:focus-visible{border-color:var(--accent);outline:none}
 .state-select option{background:var(--surface);color:var(--text)}
 .state-count{font:500 11px/1 Consolas,"Cascadia Mono",monospace;color:var(--soft);white-space:nowrap;user-select:none;padding-right:4px}
-#swfControls .state-pill button{position:relative;z-index:1;height:28px;min-width:30px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:var(--soft);font:600 12px/1 Consolas,"Cascadia Mono",monospace;flex:none}
+#swfControls .state-pill button{position:relative;z-index:1;height:28px;min-height:0;min-width:30px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:var(--soft);font:600 12px/1 Consolas,"Cascadia Mono",monospace;flex:none}
 #swfControls .state-pill button:hover:not(:disabled):not([aria-pressed="true"]){background:transparent;color:var(--text)}
 #swfControls .state-pill button[aria-pressed="true"]{background:transparent;color:var(--text)}
 #swfControls .state-pill button[data-anim="1"]{color:var(--accent)}
@@ -79,32 +79,38 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
 .prop dd.empty{color:var(--soft);font-weight:300}
 @media(max-width:680px){.properties{grid-template-columns:minmax(0,1fr);gap:16px}}
 
-@media(max-width:800px){#props{padding:14px}#stage{height:200px}#swfControls{padding:8px 10px}}
+@media(max-width:800px){#props{padding:14px}#stage{height:200px;min-height:0}#swfControls{padding:8px 10px}}
 @media(max-width:520px){#swfControls{gap:5px;padding:8px 10px;height:49px}.ctrl-right{gap:5px}#swfControls button{height:32px;padding:0 9px}#swfControls button.icon-btn{width:32px;min-width:32px;padding:0}.state-pill{height:32px;min-height:32px}#swfControls .state-pill .state-step{width:26px;min-width:26px;height:26px}.state-select{height:26px;min-width:60px;padding:0 4px;font-size:11.5px}.state-count{display:none}}
 @media(max-width:640px){
+  html,body{scrollbar-width:none}
+  html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
   #stage:has(#swfZoom:not([hidden])){
     height:auto;
     grid-template-columns:minmax(0,1fr);
     grid-template-rows:clamp(152px,30dvh,210px) auto;
   }
   #swfCanvas{position:static;min-width:0;min-height:0}
-  #swfZoom{position:static;justify-self:stretch;margin:0 10px;background:var(--bg);backdrop-filter:none}
-  #stage:has(#swfZoom:not([hidden])){padding-bottom:8px;border-bottom:0;background-clip:content-box}
-  #swfZoom button{flex:1;height:36px;font-size:12px;padding:0 3px}
+  #swfZoom{position:static;justify-self:stretch;margin:0 8px;background:var(--bg);backdrop-filter:none}
+  #stage:has(#swfZoom:not([hidden])){padding-bottom:6px;border-bottom:0;background-clip:content-box}
+  #swfZoom button{flex:1;height:26px;min-height:0;font-size:11px;padding:0 2px}
   #swfZoom button:first-child{flex:1.45}
-  #swfControls{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:0 10px 10px}
+  #swfControls{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:0 8px 8px;height:auto}
+  #swfControls svg{width:15px;height:15px}
   .ctrl-right{display:contents}
-  #swfControls button.icon-btn,#swfControls #swfDownload{width:100%;min-width:0;height:40px;padding:0}
+  #swfControls button.icon-btn,#swfControls #swfDownload{width:100%;min-width:0;height:32px;min-height:0;padding:0}
   #swfDlWrap{min-width:0}
   #swfDownload span{display:none}
-  #swfStates{grid-row:2;grid-column:1/-1}
+  #swfStates{grid-row:2;grid-column:1/-1;height:auto;min-height:32px;padding:2px}
   #swfStates:has(+ #swfTransBadge:not([hidden])){grid-column:1/5}
-  #swfTransBadge{grid-row:2;grid-column:5;justify-content:center;height:42px;font-size:17px}
-  #swfControls #swfStates button{height:36px;flex:1;min-width:0;padding:0 2px}
-  #swfControls #swfStates .state-step{flex:0 0 40px}
+  #swfTransBadge{grid-row:2;grid-column:5;justify-content:center;height:32px;font-size:14px}
+  #swfControls #swfStates button{height:26px;min-height:0;flex:1;min-width:0;padding:0 2px;font-size:11.5px}
+  #swfControls #swfStates .state-step{flex:0 0 30px;height:26px;min-height:0}
   .state-select-wrap{flex:1;min-width:0}
-  .state-select{width:100%;min-width:0;height:36px;text-align:center;font-size:13px}
-  #swfControls #swfDlMenu button{min-height:40px}
+  .state-select{width:100%;min-width:0;height:26px;min-height:0;text-align:center;font-size:12px}
+  #swfControls #swfDlMenu button{min-height:36px}
+  #props{padding:12px}
+  #props h2{margin-bottom:10px;font-size:15px}
+  .prop{padding:6px 0}
 }
 </style>
 <main>

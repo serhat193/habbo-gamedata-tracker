@@ -70,6 +70,10 @@ Değişiklik öncesi kopyalar `site/` dışında tutulmaktadır:
   1. 4 HTML sayfasında (`index.html`, `archive.html`, `texts.html`, `lobby.html`) `<head>` tema betiğine `document.documentElement.classList.add("preload")` eklendi.
   2. `site/common.css`: `.preload *,.preload *::before,.preload *::after{transition:none!important}` eklendi (iskelet parıldama animasyonunu etkilemeden tüm kayma/renk geçişlerini ilk açılışta kilitler).
   3. `site/common.js` & `site/app.js`: Geçişler ve slider `.ready` sınıfı yalnızca `load` + `document.fonts.ready` + çift `rAF` (+ ana sayfada ilk `draw()` sonrası) tamamlandığında açılır.
+- **Mobil Detay Popup Düzeltmesi:**
+  1. `site/archive.css`: `@media(max-width:640px)` içinde `dialog .bar` kompakt 2 satırlı grid düzenine alındı (üstte 32px ikon + başlık + sağ üstte hizalı 30px `×`; altta 32×28 `<` `>` okları + 28px `JSON`), böylece mobi görseline daha fazla alan açıldı.
+  2. `site/imager.html`: `@media(max-width:640px)` içinde `#swfControls` / `#swfStates` için `height:auto` (sabit `57px`/`49px` çakışmasını giderir), mobil kaydırma çubuğu görsel olarak gizlendi (`scrollbar-width:none` / `::-webkit-scrollbar{display:none}`), tüm mobil kontroller kompaktlaştırıldı (zoom `26px`, butonlar `32px`, state pill `32px`/`26px`, ikonlar `15px`, `#props` padding `12px`), `.state-step` / `.state-select` / `.state-pill button` için `min-height:0` ve `@media(max-width:800px)` içinde `#stage` için `min-height:0` eklendi.
+  3. `site/common.css`: `scrollbar-gutter:stable` yalnızca masaüstüne (`@media(min-width:641px)`) alındı; mobilde sağ kenardaki boş şerit kaldırıldı.
 
 ## Doğrulama Özeti
 - `node --check`: `common.js`, `app.js`, `archive.js` hatasız (`exit 0`).
