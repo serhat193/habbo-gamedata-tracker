@@ -948,7 +948,10 @@ async function load(){
   try{
     const local=["127.0.0.1","localhost"].includes(location.hostname);
     const version=local?"":"?v="+Math.floor(Date.now()/60000);
-    const [current,summary]=await Promise.all([get("index.json"+version),get("important.json"+version)]);
+    const early=window.__earlyHome;
+    window.__earlyHome=null;
+    const pair=early?await early:null;
+    const [current,summary]=pair||await Promise.all([get("index.json"+version),get("important.json"+version)]);
     if(!data||JSON.stringify(data)!==JSON.stringify(current)||JSON.stringify(feed)!==JSON.stringify(summary)){
       data=current;
       feed=summary;

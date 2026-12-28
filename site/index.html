@@ -2,7 +2,7 @@
 <html lang="tr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gamedata Tracker</title>
-<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add("preload")</script>
+<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add("preload");try{var _loc=["127.0.0.1","localhost"].includes(location.hostname),_v=_loc?"":"?v="+Math.floor(Date.now()/60000);window.__earlyHome=Promise.all([fetch("index.json"+_v,{cache:"no-cache"}).then(function(r){if(!r.ok)throw r.status;return r.json()}),fetch("important.json"+_v,{cache:"no-cache"}).then(function(r){if(!r.ok)throw r.status;return r.json()})]).catch(function(){return null})}catch{}</script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" sizes="any">
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="style.css">
@@ -66,7 +66,7 @@
 <div class="furniTop"><div><h2 id="furniName"></h2><div id="furniInfo"></div></div><button id="furniClose" aria-label="Kapat" autofocus><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
 <div id="furniView"></div>
 </dialog>
-<script src="common.js"></script>
-<script src="art.js?v=17f1325cdae554ea"></script>
-<script src="promos.js"></script>
-<script src="app.js"></script></html>
+<script defer src="common.js"></script>
+<script defer src="art.js?v=17f1325cdae554ea"></script>
+<script defer src="promos.js"></script>
+<script defer src="app.js"></script></html>

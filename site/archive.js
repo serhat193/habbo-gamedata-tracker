@@ -16,7 +16,7 @@ const sortKeys=Object.keys(names).filter(k=>![...facets,...bools,'customparams']
 const words={...categories,dimmer:'Işık ayarı',extras:'Ekstralar',fortuna:'Fortuna',roller:'Silindir',wired_add_on:'Düzenek eklentisi',room:'Yer mobisi',wall:'Duvar mobisi','∅':'Tanımsız'}
 const ops={all:'Tümü',eq:'Eşit',ne:'Eşit değil',gt:'Büyük',ge:'Büyük eşit',lt:'Küçük',le:'Küçük eşit',range:'Arasında',has:'Değeri var',empty:'Değeri yok'}
 const flags={all:'Tümü',yes:'Evet',no:'Hayır',nil:'Tanımsız'},custom={all:'Tümü',in:'İçeriyor',out:'İçermiyor',has:'Dolu',empty:'Boş'}
-const tr=new Intl.Collator('tr',{numeric:true,sensitivity:'base'}),fmt=x=>x.toLocaleString('tr-TR'),norm=s=>String(s??'').toLowerCase().replaceAll('ı','i').normalize('NFD').replace(/\p{M}/gu,'')
+const tr=new Intl.Collator('tr',{numeric:true,sensitivity:'base'}),fmt=x=>x.toLocaleString('tr-TR'),norm=s=>{const t=String(s??'').toLowerCase();return /[^\x00-\x7f]/.test(t)?t.replaceAll('ı','i').normalize('NFD').replace(/\p{M}/gu,''):t}
 let q=new URLSearchParams(location.search),f={},sort=[['id','desc']],page=1,grid=true,rotate=false,rows=[],refs={},matched=[],seq=0
 try{let s=JSON.parse(q.get('state'));if(s){f=s.f;sort=s.sort;page=s.page;grid=s.grid;rotate=s.rotate;$('search').value=s.search;$('size').dataset.value=s.limit}}catch{}
 if(['TR','COM','Sandbox'].includes(q.get('hotel')))$('hotel').value=q.get('hotel')
@@ -246,7 +246,7 @@ const icons=new IntersectionObserver(entries=>{
   if(!target.dataset.swfLoaded&&!target.parentElement?.classList.contains('swf-ready'))target.src=target.dataset.src
  }
 },{rootMargin:'140px'})
-const swfThumbs=window.SwfViewer?.createListLoader({maxConcurrency:4,thumbWidth:180,thumbHeight:112})
+const swfThumbs=window.SwfViewer?.createListLoader({maxConcurrency:8,thumbWidth:180,thumbHeight:112})
 async function get(path,signal,cache='force-cache'){
  const response=await fetch(path,{signal,cache})
  if(!response.ok)throw Error(response.status)
@@ -359,6 +359,7 @@ function show(){
   el(empty,'p','Bu koşullarda mobi bulunamadı.')
   if(Object.keys(f).length||$('search').value.trim())btn(empty,'Filtreleri ve aramayı temizle',()=>$('clear').click())
  }
+ if(grid)swfThumbs?.hydrateCached?.()
  }
  let nav=$('pages');nav.replaceChildren()
  function go(n,t){let b=btn(nav,t,()=>{page=n;show();scrollTo(0,0)});b.disabled=n<1||n>max;b.classList.toggle('on',n===page)}
@@ -373,9 +374,13 @@ async function load(){
  const h=$('hotel').value
  syncNavLinks()
  const {signal}=request
- const index=await get('index.json',signal,'no-cache')
+ const earlyIdx=window.__earlyIndex;window.__earlyIndex=null
+ const index=(earlyIdx?await earlyIdx:null)||await get('index.json',signal,'no-cache')
  version=index[h].furnidata.hash
- const data=await get('archive/'+h+'.json?v=5-'+(index[h].furnidata.archiveHash||version),signal)
+ const archVer='5-'+(index[h].furnidata.archiveHash||version)
+ try{localStorage.setItem('archVer_'+h,archVer)}catch{}
+ const earlyArc=window.__earlyArchive;window.__earlyArchive=null
+ const data=(earlyArc&&earlyArc.h===h&&earlyArc.v===archVer?await earlyArc.p:null)||await get('archive/'+h+'.json?v='+archVer,signal)
  if(token!==seq)return
  rows=data.rows.map(values=>{
  const [key,mask,known,colors]=values
@@ -393,8 +398,8 @@ async function load(){
  })
  loading=false;build();sorting();refresh(false,true)
  if(grid&&swfThumbs?.preloadCached){
-  const lim=+$('size').value,start=(page-1)*lim
-  await Promise.race([swfThumbs.preloadCached(matched.slice(start,start+16)),new Promise(res=>setTimeout(res,250))])
+  const lim=+$('size').value,start=(page-1)*lim,preCount=innerWidth<=680?8:12
+  await Promise.race([swfThumbs.preloadCached(matched.slice(start,start+preCount)),new Promise(res=>setTimeout(res,90))])
   if(token!==seq)return
  }
  $('count').textContent=fmt(matched.length)+' mobi'

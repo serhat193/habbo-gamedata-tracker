@@ -8,7 +8,7 @@ const HABBO_FURNI_CDN = "https://images.habbo.com/dcr/hof_furni/";
 const IDB_NAME = "habbo-swf-thumb-cache";
 const IDB_STORE = "thumbnails";
 const IDB_VERSION = 7;
-const MAX_CONCURRENT_REQUESTS = 4;
+const MAX_CONCURRENT_REQUESTS = 8;
 const ANIMATION_FPS = 24;
 
 window.SwfViewer = (() => {
@@ -1641,7 +1641,55 @@ window.SwfViewer = (() => {
       }
     }
 
-    return { get, set };
+    async function getMany(keys) {
+      const result = new Map();
+      if (!Array.isArray(keys) || !keys.length) return result;
+      try {
+        const db = await openDb();
+        if (!db) return result;
+        await new Promise((resolve) => {
+          let remaining = keys.length;
+          const done = () => {
+            remaining--;
+            if (remaining <= 0) resolve();
+          };
+          try {
+            const tx = db.transaction(IDB_STORE, "readonly");
+            const store = tx.objectStore(IDB_STORE);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+            tx.onabort = () => resolve();
+            for (let i = 0; i < keys.length; i++) {
+              const key = keys[i];
+              try {
+                const req = store.get(key);
+                req.onsuccess = () => {
+                  const rec = req.result;
+                  if (rec && rec.blob) {
+                    result.set(key, {
+                      blob: rec.blob,
+                      dx: Number(rec.dx) || 0,
+                      dy: Number(rec.dy) || 0,
+                    });
+                  }
+                  done();
+                };
+                req.onerror = done;
+              } catch {
+                done();
+              }
+            }
+          } catch {
+            resolve();
+          }
+        });
+      } catch {
+        // Sessizce boş dön
+      }
+      return result;
+    }
+
+    return { get, getMany, set };
   })();
 
   function renderStaticThumbBlob(model, item) {
@@ -2794,13 +2842,14 @@ window.SwfViewer = (() => {
   function createListLoader(config = {}) {
     const maxConcurrency = Math.max(
       1,
-      Math.min(4, Number(config.maxConcurrency) || MAX_CONCURRENT_REQUESTS)
+      Math.min(8, Number(config.maxConcurrency) || MAX_CONCURRENT_REQUESTS)
     );
     const thumbWidth = Number(config.thumbWidth) || Number(config.thumbSize) || 180;
     const thumbHeight = Number(config.thumbHeight) || Number(config.thumbSize) || 112;
 
     const URL_CACHE_LIMIT = 500;
     const queue = [];
+    const pendingJobs = [];
     const entryByTile = new WeakMap();
     const urlCache = new Map();
     let activeCount = 0;
@@ -2882,18 +2931,50 @@ window.SwfViewer = (() => {
       applyThumbEntry(tileEl, imgEl, getOrCreateEntry(cacheKey, record));
     }
 
+    function pickNextJob() {
+      const vh = (typeof window !== "undefined" && window.innerHeight) || 800;
+      const mid = vh * 0.5;
+      let bestIdx = -1;
+      let bestScore = Infinity;
+
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const job = queue[i];
+        if (!job || !job.tileEl || !job.tileEl.isConnected) {
+          queue.splice(i, 1);
+          continue;
+        }
+        let score = i;
+        if (typeof job.tileEl.getBoundingClientRect === "function") {
+          const rect = job.tileEl.getBoundingClientRect();
+          const inView = rect.top < vh && rect.bottom > 0;
+          const dist = Math.abs((rect.top + rect.bottom) * 0.5 - mid);
+          score = (inView ? 0 : 1_000_000) + dist;
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx === -1) return null;
+      return queue.splice(bestIdx, 1)[0];
+    }
+
     function drainQueue() {
       while (activeCount < maxConcurrency && queue.length > 0) {
-        const job = queue.shift();
-        if (!job.tileEl.isConnected) continue;
+        const job = pickNextJob();
+        if (!job) break;
 
         activeCount++;
         (async () => {
           try {
-            const cached = await ThumbCache.get(job.cacheKey);
-            if (cached) {
-              applyThumbRecord(job.tileEl, job.imgEl, cached, job.cacheKey);
-              return;
+            if (!job.checkedCache) {
+              const cached = await ThumbCache.get(job.cacheKey);
+              job.checkedCache = true;
+              if (cached) {
+                applyThumbRecord(job.tileEl, job.imgEl, cached, job.cacheKey);
+                return;
+              }
             }
             if (!job.tileEl.isConnected) return;
 
@@ -2904,8 +2985,9 @@ window.SwfViewer = (() => {
               return;
             }
 
-            await ThumbCache.set(job.cacheKey, thumb);
+            // Önce ekrana bas, IndexedDB yazımını arka planda bırak
             applyThumbRecord(job.tileEl, job.imgEl, thumb, job.cacheKey);
+            ThumbCache.set(job.cacheKey, thumb).catch(() => {});
           } catch {
             // Sessiz failsafe fallback: SWF başarısızsa mini ikon devreye girer
             applyFallback(job);
@@ -2936,8 +3018,15 @@ window.SwfViewer = (() => {
                   continue;
                 }
 
+                if (job.checkedCache) {
+                  queue.push(job);
+                  drainQueue();
+                  continue;
+                }
+
                 // Önce IndexedDB önbelleğini anında kontrol et
                 ThumbCache.get(job.cacheKey).then((cached) => {
+                  job.checkedCache = true;
                   if (!tileEl.isConnected) return;
                   if (cached) {
                     applyThumbRecord(tileEl, job.imgEl, cached, job.cacheKey);
@@ -2948,7 +3037,7 @@ window.SwfViewer = (() => {
                 });
               }
             },
-            { rootMargin: "200px" }
+            { rootMargin: "900px 0px" }
           )
         : null;
 
@@ -2979,26 +3068,72 @@ window.SwfViewer = (() => {
         item,
         cacheKey,
         fallbackUrl: fallbackUrl || "",
+        checkedCache: false,
       };
       entryByTile.set(tileEl, job);
+      pendingJobs.push(job);
       observer.observe(tileEl);
       return true;
+    }
+
+    async function hydrateCached() {
+      const jobs = pendingJobs.splice(0);
+      if (!jobs.length) return;
+      const missingKeys = [];
+      const seenKeys = new Set();
+      for (let i = 0; i < jobs.length; i++) {
+        const job = jobs[i];
+        if (!job || !job.tileEl || !job.tileEl.isConnected) continue;
+        if (urlCache.has(job.cacheKey)) {
+          if (observer) observer.unobserve(job.tileEl);
+          applyThumbEntry(job.tileEl, job.imgEl, urlCache.get(job.cacheKey));
+          continue;
+        }
+        if (!seenKeys.has(job.cacheKey)) {
+          seenKeys.add(job.cacheKey);
+          missingKeys.push(job.cacheKey);
+        }
+      }
+      if (!missingKeys.length) return;
+      const hits = await ThumbCache.getMany(missingKeys);
+      for (let i = 0; i < jobs.length; i++) {
+        const job = jobs[i];
+        if (!job || !job.tileEl || !job.tileEl.isConnected) continue;
+        job.checkedCache = true;
+        const rec = hits.get(job.cacheKey);
+        if (rec) {
+          if (observer) observer.unobserve(job.tileEl);
+          applyThumbRecord(job.tileEl, job.imgEl, rec, job.cacheKey);
+        }
+      }
     }
 
     async function preloadCached(items) {
       if (!Array.isArray(items) || !items.length) return;
       try {
+        const missingKeys = [];
+        const seen = new Set();
+        const decodeEntries = [];
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (!item || !buildSwfUrl(item)) continue;
+          const cacheKey = thumbCacheKey(item);
+          if (urlCache.has(cacheKey)) {
+            decodeEntries.push(urlCache.get(cacheKey));
+          } else if (!seen.has(cacheKey)) {
+            seen.add(cacheKey);
+            missingKeys.push(cacheKey);
+          }
+        }
+        if (missingKeys.length) {
+          const hits = await ThumbCache.getMany(missingKeys);
+          for (const [key, rec] of hits) {
+            decodeEntries.push(getOrCreateEntry(key, rec));
+          }
+        }
         await Promise.all(
-          items.map(async (item) => {
+          decodeEntries.map(async (entry) => {
             try {
-              if (!item || !buildSwfUrl(item)) return;
-              const cacheKey = thumbCacheKey(item);
-              let entry = urlCache.get(cacheKey);
-              if (!entry) {
-                const cached = await ThumbCache.get(cacheKey);
-                if (!cached) return;
-                entry = getOrCreateEntry(cacheKey, cached);
-              }
               if (entry && entry.url && typeof Image !== "undefined") {
                 const im = new Image();
                 im.src = entry.url;
@@ -3019,9 +3154,10 @@ window.SwfViewer = (() => {
     function reset() {
       if (observer) observer.disconnect();
       queue.length = 0;
+      pendingJobs.length = 0;
     }
 
-    return { observe, reset, preloadCached };
+    return { observe, reset, preloadCached, hydrateCached };
   }
 
   return {

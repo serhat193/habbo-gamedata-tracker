@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Metin gezgini · Gamedata Tracker</title><link rel="icon" href="favicon.svg?v=3">
-<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add("preload")</script>
+<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add("preload");try{var _h=new URLSearchParams(location.search).get("hotel");if(!["TR","COM","Sandbox"].includes(_h))_h="TR";window.__earlyTexts={h:_h,p:fetch("texts/"+encodeURIComponent(_h)+".json",{cache:"no-cache"}).then(function(r){return r.ok?r.json():null}).catch(function(){return null})}}catch{}</script>
 <link rel="stylesheet" href="common.css">
 <style>
 :root{--card:var(--surface);--fg:var(--text);--muted:var(--sub);--hover:var(--track);--value:var(--green)}
@@ -220,9 +220,14 @@ async function load(){
   const hotel=$("hotel").value;
   syncNavLinks(hotel);
   history.replaceState(null,"","?"+new URLSearchParams({hotel}));
-  const response=await fetch("texts/"+encodeURIComponent(hotel)+".json",{cache:"no-cache"});
-  if(!response.ok)throw Error(response.status);
-  const records=await response.json();
+  const early=window.__earlyTexts;
+  window.__earlyTexts=null;
+  let records=early&&early.h===hotel?await early.p:null;
+  if(!records){
+   const response=await fetch("texts/"+encodeURIComponent(hotel)+".json",{cache:"no-cache"});
+   if(!response.ok)throw Error(response.status);
+   records=await response.json();
+  }
   if(id!==ticket)return;
   tree.removeAttribute("aria-busy");
   for(const [key,raw] of Object.entries(records)){
