@@ -1173,9 +1173,6 @@ window.SwfViewer = (() => {
 
     for (let i = 0; i < scene.layers.length; i++) {
       const layer = scene.layers[i];
-      if (viewOpts && viewOpts.skipLayerIndex != null && layer.index === viewOpts.skipLayerIndex) {
-        continue;
-      }
       const f = layer.frames[Math.floor(frameIndex / layer.repeat) % layer.frames.length];
       if (!f) continue;
 
