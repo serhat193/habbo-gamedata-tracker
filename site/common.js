@@ -24,11 +24,50 @@ window.ICONS={
   ruler:'<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>',
   layers:'<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
   code:'<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
-  maximize:'<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>'
+  maximize:'<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>'
 };
 
 window.icon=function(name){
   return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">'+(window.ICONS[name]||'')+'</svg>';
+};
+
+window.toast=function(msg){
+  let box=document.getElementById('siteToast');
+  const usePopover=typeof HTMLElement!=='undefined'&&'popover' in HTMLElement.prototype;
+  if(!box){
+    box=document.createElement('div');
+    box.id='siteToast';
+    box.className='toast';
+    box.setAttribute('role','status');
+    box.setAttribute('aria-live','polite');
+    if(usePopover)box.setAttribute('popover','manual');
+    document.body.append(box);
+  }
+  if(!usePopover){
+    const host=document.querySelector('dialog[open]')||document.body;
+    if(box.parentElement!==host)host.append(box);
+  }
+  const safe=String(msg??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  box.innerHTML=window.icon('check')+'<span>'+safe+'</span>';
+  if(usePopover&&typeof box.showPopover==='function'){
+    try{box.hidePopover()}catch{}
+    try{box.showPopover()}catch{}
+  }
+  const token=(window.toast._seq=(window.toast._seq||0)+1);
+  clearTimeout(window.toast._t);
+  clearTimeout(window.toast._ht);
+  box.classList.add('show');
+  window.toast._t=setTimeout(function(){
+    if(window.toast._seq!==token)return;
+    box.classList.remove('show');
+    if(usePopover&&typeof box.hidePopover==='function'){
+      window.toast._ht=setTimeout(function(){
+        if(window.toast._seq!==token)return;
+        try{box.hidePopover()}catch{}
+      },200);
+    }
+  },1600);
 };
 
 window.syncNav=function(hotel){
@@ -60,6 +99,7 @@ window.moveSlider=function(bar){
     paintTheme();
     themeBtn.addEventListener('click',function(){
       localStorage.theme=root.classList.toggle('dark')?'dark':'light';
+      themeBtn.classList.add('animating');
       paintTheme();
     });
   }
@@ -100,6 +140,23 @@ window.moveSlider=function(bar){
       document.fonts.ready.then(function(){window.moveSlider(bar)});
     }
   }
+  function unlockTransitions(){
+    requestAnimationFrame(function(){
+      requestAnimationFrame(function(){
+        root.classList.remove('preload');
+        if(bar)bar.classList.add('ready');
+      });
+    });
+  }
+  if(document.readyState==='complete'){
+    setTimeout(unlockTransitions,80);
+  }else{
+    window.addEventListener('load',function(){
+      const done=function(){setTimeout(unlockTransitions,80)};
+      if(document.fonts&&document.fonts.ready)document.fonts.ready.then(done,done);
+      else done();
+    },{once:true});
+  }
 
   const pages=document.querySelector('.topbar .pages');
   const toggle=pages?.querySelector('.pages-toggle');
@@ -121,5 +178,39 @@ window.moveSlider=function(bar){
         toggle.focus();
       }
     });
+  }
+
+  document.addEventListener('keydown',function(e){
+    const active=document.activeElement;
+    if(e.key==='Escape'&&active&&active.id==='search'){
+      active.blur();
+      return;
+    }
+    if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(active&&(/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)||active.isContentEditable))return;
+    if(document.querySelector('dialog[open]'))return;
+    const search=document.getElementById('search');
+    if(!search||search.offsetParent===null)return;
+    e.preventDefault();
+    search.focus();
+    if(typeof search.select==='function')search.select();
+  });
+
+  if(!document.getElementById('goTop')&&(document.getElementById('rows')||document.getElementById('tree'))){
+    const topBtn=document.createElement('button');
+    topBtn.type='button';
+    topBtn.id='backTop';
+    topBtn.className='back-top';
+    topBtn.title='En üste dön';
+    topBtn.setAttribute('aria-label','En üste dön');
+    topBtn.innerHTML=window.icon('arrow-up');
+    topBtn.addEventListener('click',function(){
+      const smooth=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+      scrollTo({top:0,behavior:smooth?'smooth':'auto'});
+    });
+    document.body.append(topBtn);
+    const syncTop=function(){topBtn.classList.toggle('show',scrollY>360)};
+    addEventListener('scroll',syncTop,{passive:true});
+    syncTop();
   }
 })();

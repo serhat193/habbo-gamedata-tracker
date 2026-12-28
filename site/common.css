@@ -1,5 +1,7 @@
 :root{--bg:#f6f3eb;--surface:#fffdf7;--text:#182337;--sub:#56657a;--line:#e4dfd3;--track:#eeeae0;--blue:#245bc4;--green:#08744e;--red:#b23c43;--amber:#925908;--ease:200ms cubic-bezier(.2,.7,.2,1);--font:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Roboto,sans-serif;color-scheme:light}
 .dark{--bg:#101318;--surface:#191d24;--text:#ebf0f7;--sub:#a6b1c2;--line:#303743;--track:#252c37;--blue:#8db7ff;--green:#69d8ac;--red:#ff949a;--amber:#f4be70;color-scheme:dark}
+html{scrollbar-gutter:stable}
+.preload *,.preload *::before,.preload *::after{transition:none!important}
 
 .ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
@@ -12,7 +14,8 @@
 .topbar .page-title{font:600 16px/1.2 var(--font);letter-spacing:-.3px;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
 
 .topbar .hotel-switch{position:relative;isolation:isolate;display:flex;align-items:center;padding:3px;gap:0;border-radius:10px;background:var(--track);color:var(--sub);flex:none;width:auto;order:0}
-.topbar .hotel-switch::before{content:"";position:absolute;left:0;top:3px;bottom:3px;width:var(--size,0);transform:translateX(var(--offset,0));background:var(--surface);border-radius:8px;box-shadow:0 1px 4px #1118271c;transition:transform var(--ease),width var(--ease);z-index:-1}
+.topbar .hotel-switch::before{content:"";position:absolute;left:0;top:3px;bottom:3px;width:var(--size,0);transform:translateX(var(--offset,0));background:var(--surface);border-radius:8px;box-shadow:0 1px 4px #1118271c;z-index:-1}
+.topbar .hotel-switch.ready::before{transition:transform var(--ease),width var(--ease)}
 .topbar .hotel-switch button{position:relative;height:30px;min-width:52px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:600 13px/1 var(--font);cursor:pointer;flex:none;white-space:nowrap;transition:color var(--ease),transform var(--ease)}
 .topbar .hotel-switch button:hover,.topbar .hotel-switch button[aria-pressed=true]{background:transparent;color:var(--text)}
 .topbar .hotel-switch button:active{transform:scale(.97)}
@@ -31,7 +34,7 @@
 .topbar .pages-toggle{display:none}
 
 @media(prefers-reduced-motion:no-preference){
-  .topbar .theme-btn svg{animation:themeIn .22s ease-out}
+  .topbar .theme-btn.animating svg{animation:themeIn .22s ease-out}
   @keyframes themeIn{from{transform:rotate(-28deg) scale(.8);opacity:.4}}
 }
 @media(prefers-reduced-motion:reduce){
@@ -50,3 +53,14 @@
   .topbar .page-menu .icon-btn{width:100%;height:40px;display:flex;align-items:center;justify-content:flex-start;gap:10px;padding:0 10px}
   .topbar .page-menu span{position:static;width:auto;height:auto;overflow:visible;clip:auto;font:550 14px/1.2 var(--font);color:inherit}
 }
+
+.toast{position:fixed;right:18px;bottom:66px;z-index:90;padding:9px 14px;border-radius:10px;background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:0 8px 24px #0004;font:550 13px/1.2 var(--font);display:inline-flex;align-items:center;gap:7px;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity 180ms ease,transform 180ms ease;max-width:min(360px,calc(100vw - 36px));overflow-wrap:anywhere}
+[popover].toast{margin:0;inset:auto 18px 66px auto}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast svg{width:16px;height:16px;color:var(--green);flex:none}
+
+.back-top{position:fixed;right:18px;bottom:18px;z-index:40;width:40px;height:40px;padding:0;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--sub);display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px #0003;opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity 180ms ease,transform 180ms ease,color var(--ease),border-color var(--ease),background var(--ease)}
+.back-top.show{opacity:1;transform:translateY(0);pointer-events:auto}
+.back-top:hover{background:var(--track);color:var(--blue);border-color:var(--blue)}
+.back-top:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){.toast,.back-top{transition:none!important}}

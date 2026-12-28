@@ -28,7 +28,7 @@ function syncNavLinks(){
  syncNav($('hotel').value)
 }
 syncNavLinks()
-for(let n of [25,30,50,60,100])$('size').add(new Option(n+' / sayfa',n))
+$('size').replaceChildren();for(let n of [25,30,50,60,100])$('size').add(new Option(n+' / sayfa',n))
 const defaultLimit=()=>innerWidth<=680?30:grid?60:50
 $('size').value=$('size').dataset.value||defaultLimit()
 function url(){let state={f,sort,page,grid,rotate,search:$('search').value,limit:$('size').value};history.replaceState(null,'','?'+new URLSearchParams({hotel:$('hotel').value,state:JSON.stringify(state)}))}
@@ -129,7 +129,7 @@ function updateCounts(k,extras){
   box.scrollTop=0
  }
 }
-function refresh(reset=true){
+function refresh(reset=true,deferShow=false){
  if(loading)return
  clearTimeout(timer)
  if(reset)page=1
@@ -160,10 +160,25 @@ function refresh(reset=true){
  }
  let mobSpan=$('mobile').querySelector('span');if(mobSpan)mobSpan.textContent='Filtreler'+(keys.length?' · '+keys.length:'');else $('mobile').textContent='Filtreler'+(keys.length?' · '+keys.length:'')
  $('apply').textContent=fmt(matched.length)+' mobiyi göster'
- $('count').textContent=fmt(matched.length)+' mobi'
- order(reset)
+ if(!deferShow)$('count').textContent=fmt(matched.length)+' mobi'
+ order(reset,deferShow)
 }
-function order(reset=true){
+function renderSortLabel(){
+ $('sortBtn').replaceChildren()
+ $('sortBtn').insertAdjacentHTML('beforeend',icon('arrow-up-down'))
+ el($('sortBtn'),'span',names[sort[0][0]]+(sort[0][1]==='asc'?' ↑':' ↓')+(sort.length>1?' +'+(sort.length-1):''))
+}
+function buildFilterShell(){
+ const root=$('filters')
+ if(root.children.length)return
+ for(const title of Object.keys(fields)){
+  const d=el(root,'details');d.dataset.title=title
+  const sum=el(d,'summary')
+  if(GROUP_ICONS[title])sum.insertAdjacentHTML('beforeend',icon(GROUP_ICONS[title]))
+  el(sum,'span',title)
+ }
+}
+function order(reset=true,deferShow=false){
  if(reset)page=1
  matched.sort((a,b)=>{for(let [k,dir] of sort){
  let x=a[k],y=b[k];if(x===y)continue
@@ -172,10 +187,8 @@ function order(reset=true){
  let cmp=typeof x==='string'?tr.compare(x,y):x-y
  if(cmp)return dir==='asc'?cmp:-cmp
  }return a.id-b.id||tr.compare(a.key,b.key)})
- $('sortBtn').replaceChildren()
- $('sortBtn').insertAdjacentHTML('beforeend',icon('arrow-up-down'))
- el($('sortBtn'),'span',names[sort[0][0]]+(sort[0][1]==='asc'?' ↑':' ↓')+(sort.length>1?' +'+(sort.length-1):''))
- show()
+ renderSortLabel()
+ if(!deferShow)show()
 }
 function sorting(){
  let root=$('sorts');root.replaceChildren()
@@ -187,7 +200,46 @@ function sorting(){
  })
  if(sort.length<sortKeys.length)btn(root,'+ Sıralama ekle',()=>{sort.push([sortKeys.find(k=>!sort.some(s=>s[0]===k)),'desc']);sorting();order()})
 }
-let request,detailRequest,version,loading=true
+let request,detailRequest,version,loading=true,detailIdx=-1
+function syncDetailNav(){
+ const p=$('prevItem'),n=$('nextItem')
+ if(p)p.disabled=detailIdx<=0
+ if(n)n.disabled=detailIdx<0||detailIdx>=matched.length-1
+}
+function stepDetail(delta){
+ if(!$('detail').open||detailIdx<0)return
+ const next=detailIdx+delta
+ if(next>=0&&next<matched.length)detail(matched[next])
+}
+function makeCopyChip(text,value){
+ const b=document.createElement('button')
+ b.type='button';b.className='copy-chip';b.textContent=text;b.title='Kopyalamak için tıkla'
+ b.onclick=e=>{
+  e.stopPropagation()
+  navigator.clipboard?.writeText(value).then(()=>window.toast?.('Kopyalandı: '+value)).catch(()=>{})
+ }
+ return b
+}
+function renderSkeleton(){
+ const box=$('rows');box.className=grid?'grid':'';box.replaceChildren()
+ const count=grid?12:8
+ for(let i=0;i<count;i++){
+  const card=el(box,'div','','skel')
+  if(grid){
+   el(card,'div','','skel-img')
+   const body=el(card,'div','','skel-body')
+   el(body,'div','','skel-line')
+   el(body,'div','','skel-line short')
+   const specs=el(card,'div','','skel-specs')
+   el(specs,'div','','skel-meta')
+   el(specs,'div','','skel-meta right')
+  }else{
+   el(card,'div','','skel-img')
+   el(card,'div','','skel-line')
+   el(card,'div','','skel-line short')
+  }
+ }
+}
 const icons=new IntersectionObserver(entries=>{
  for(const {target,isIntersecting} of entries)if(isIntersecting&&target.isConnected){
   icons.unobserve(target)
@@ -200,11 +252,13 @@ async function get(path,signal,cache='force-cache'){
  if(!response.ok)throw Error(response.status)
  return response.json()
 }
-$('detail').onclose=()=>{detailRequest?.abort();document.querySelector('iframe').removeAttribute('src');$('detailIcon').replaceChildren()}
+let frameLoaded=false
+$('detail').onclose=()=>{detailRequest?.abort();detailIdx=-1;frameLoaded=false;syncDetailNav();document.querySelector('iframe').removeAttribute('src');$('detailIcon').replaceChildren()}
 async function detail(r){
  detailRequest?.abort()
  detailRequest=new AbortController()
  const {signal}=detailRequest,h=$('hotel').value
+ detailIdx=matched.indexOf(r);syncDetailNav()
  const frame=document.querySelector('iframe')
  const iconBox=$('detailIcon')
  const iconImg=document.createElement('img')
@@ -212,31 +266,55 @@ async function detail(r){
  iconImg.onerror=()=>{iconBox.textContent='◇'}
  iconImg.src='https://images.habbo.com/dcr/hof_furni/'+encodeURIComponent(r.revision)+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png'
  iconBox.replaceChildren(iconImg)
- $('json').textContent='Özellikler yükleniyor…';$('json').hidden=false;frame.hidden=true;$('raw').disabled=true;$('raw').textContent='JSON'
- $('title').textContent=r.name||r.classname;$('sub').textContent=[h,r.classname,'ID '+r.id,'Rev '+r.revision].join(' · ');$('sub').title=$('sub').textContent
- $('detail').showModal()
+ $('json').hidden=true;frame.hidden=false;$('raw').disabled=true;$('raw').textContent='JSON'
+ $('title').textContent=r.name||r.classname
+ const sub=$('sub')
+ sub.replaceChildren(
+  document.createTextNode(h+' · '),
+  makeCopyChip(r.classname,r.classname),
+  document.createTextNode(' · '),
+  makeCopyChip('ID '+r.id,String(r.id)),
+  document.createTextNode(' · Rev '+r.revision)
+ )
+ sub.title=[h,r.classname,'ID '+r.id,'Rev '+r.revision].join(' · ')
+ if(!$('detail').open)$('detail').showModal()
+
+ const startFrame=()=>{
+  if(signal.aborted||!frame.contentWindow?.showItem)return
+  frame.style.visibility='visible'
+  frame.contentWindow.showItem(r,h,true)
+ }
+ if(frameLoaded&&frame.getAttribute('src')){
+  startFrame()
+ }else{
+  frame.style.visibility='hidden'
+  frame.onload=()=>{
+   if(signal.aborted)return
+   frameLoaded=true
+   if(!frame.contentWindow?.showItem){
+    $('json').textContent='Görüntüleyici yüklenemedi. Kapatıp yeniden dene.'
+    $('json').hidden=false;frame.hidden=true
+    return
+   }
+   startFrame()
+  }
+  frame.src='imager.html?embed=1'
+ }
+
+ if(window.SwfViewer?.prefetchSwf){
+  if(detailIdx+1<matched.length)window.SwfViewer.prefetchSwf(matched[detailIdx+1])
+  if(detailIdx-1>=0)window.SwfViewer.prefetchSwf(matched[detailIdx-1])
+ }
+
  try{
   const bucket=r.key.split(':').pop().slice(-2).padStart(2,'0')
   const items=await get('furni/'+h+'/'+bucket+'.json?v='+version,signal)
   if(signal.aborted||!$('detail').open)return
   const raw=items[r.key]
   if(!raw)throw Error('missing')
-  frame.style.visibility='hidden'
-  frame.onload=()=>{
-   if(signal.aborted)return
-   if(!frame.contentWindow?.showItem){
-    $('json').textContent='Görüntüleyici yüklenemedi. Kapatıp yeniden dene.'
-    return
-   }
-   $('json').textContent=JSON.stringify(raw,null,2);$('json').hidden=true;frame.hidden=false
-   frame.contentWindow.showItem(raw,h,true)
-   requestAnimationFrame(()=>requestAnimationFrame(()=>{
-    if(signal.aborted)return
-    frame.style.visibility='visible';$('raw').disabled=false
-   }))
-  }
-  frame.src='imager.html?embed=1'
- }catch(e){if(!signal.aborted)$('json').textContent='Ayrıntılar alınamadı. Kapatıp yeniden dene.'}
+  $('json').textContent=JSON.stringify(raw,null,2);$('raw').disabled=false
+  if(frameLoaded)frame.contentWindow?.updateProps?.(raw,true)
+ }catch(e){if(!signal.aborted){$('json').textContent='Ayrıntılar alınamadı. Kapatıp yeniden dene.'}}
 }
 let lastCardsSig=''
 function show(){
@@ -255,8 +333,9 @@ function show(){
  let tile=el(row,'span','','icon'),img=el(tile,'img');img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.onerror=()=>tile.textContent='◇'
  let plain=!r.name||r.name.endsWith(' name')
  if(grid){
-  const swfHit=swfThumbs?.observe(tile,img,r)
-  if(!swfHit){img.dataset.src='https://images.habbo.com/dcr/hof_furni/'+r.revision+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png';icons.observe(img)}
+  const iconUrl='https://images.habbo.com/dcr/hof_furni/'+r.revision+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png'
+  const swfHandled=swfThumbs?.observe(tile,img,r,iconUrl)
+  if(!swfHandled){img.dataset.src=iconUrl;icons.observe(img)}
   let body=el(row,'div','','card-body')
   let titleText=plain?r.classname:r.name
   let title=el(body,'span',titleText,'card-title');title.title=titleText
@@ -274,7 +353,12 @@ function show(){
   if(innerWidth<=680)value.prepend(names[k]+' ')
  }
  }
- if(!matched.length)el(box,'p','Bu koşullarda mobi bulunamadı.').style.padding='20px'
+ if(!matched.length){
+  const empty=el(box,'div','','empty-state')
+  empty.innerHTML=(window.icon?window.icon('search'):'')
+  el(empty,'p','Bu koşullarda mobi bulunamadı.')
+  if(Object.keys(f).length||$('search').value.trim())btn(empty,'Filtreleri ve aramayı temizle',()=>$('clear').click())
+ }
  }
  let nav=$('pages');nav.replaceChildren()
  function go(n,t){let b=btn(nav,t,()=>{page=n;show();scrollTo(0,0)});b.disabled=n<1||n>max;b.classList.toggle('on',n===page)}
@@ -284,7 +368,7 @@ async function load(){
  request?.abort();request=new AbortController();loading=true;clearTimeout(timer);lastCardsSig=''
  icons.disconnect();swfThumbs?.reset();rows=[];matched=[];$('pages').replaceChildren()
  $('panel').inert=true;document.querySelector('section').inert=true
- const token=++seq;$('count').textContent='Mobiler yükleniyor…';$('rows').replaceChildren()
+ const token=++seq;$('count').textContent='Mobiler yükleniyor…';renderSkeleton()
  try{
  const h=$('hotel').value
  syncNavLinks()
@@ -307,7 +391,14 @@ async function load(){
  for(let k of facets)if(!r[k])r[k]='∅'
  r.query=norm([r.name,r.classname,r.id].join(' '));return r
  })
- loading=false;build();sorting();refresh(false)
+ loading=false;build();sorting();refresh(false,true)
+ if(grid&&swfThumbs?.preloadCached){
+  const lim=+$('size').value,start=(page-1)*lim
+  await Promise.race([swfThumbs.preloadCached(matched.slice(start,start+16)),new Promise(res=>setTimeout(res,250))])
+  if(token!==seq)return
+ }
+ $('count').textContent=fmt(matched.length)+' mobi'
+ show()
  }catch(e){if(token!==seq)return;console.error(e);$('count').textContent='Arşiv açılamadı. Sayfayı yenile.'}
  finally{if(token===seq){$('panel').inert=false;document.querySelector('section').inert=false}}
 }
@@ -323,9 +414,18 @@ for(let key of ['grid','list'])$(key).onclick=()=>{grid=key==='grid';$('size').v
 let timer;$('search').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>refresh(),130)}
 $('hotel').onchange=()=>{page=1;load()}
 $('close').onclick=()=>$('detail').close()
+$('prevItem').onclick=()=>stepDetail(-1)
+$('nextItem').onclick=()=>stepDetail(1)
+window.addEventListener('message',e=>{if(e.data?.type==='detailNav'&&$('detail').open)stepDetail(e.data.delta)})
+document.addEventListener('keydown',e=>{
+ if(!$('detail').open||e.ctrlKey||e.metaKey||e.altKey)return
+ if(/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||''))return
+ if(e.key==='ArrowLeft'){e.preventDefault();stepDetail(-1)}
+ else if(e.key==='ArrowRight'){e.preventDefault();stepDetail(1)}
+})
 $('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close()}
 
-load()
+buildFilterShell();renderSortLabel();load()
 
 $('raw').onclick=()=>{const box=$('json');box.hidden=!box.hidden;document.querySelector('iframe').hidden=!box.hidden;$('raw').textContent=box.hidden?'JSON':'Özellikler'}
 let sets=JSON.parse(localStorage.archiveSets||'[]')

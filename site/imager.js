@@ -5,10 +5,111 @@ document.addEventListener("keydown",event=>{
 });
 const $=id=>document.getElementById(id);
 let activeSwf=null;
-window.addEventListener("pagehide",()=>{activeSwf?.destroy();activeSwf=null;try{if(!parent?.document?.getElementById("detail")?.open)parent?.document?.getElementById("detailIcon")?.replaceChildren()}catch{}});
-window.showItem=(item,h,current)=>{
-  activeSwf?.destroy();
-  activeSwf=null;
+let propsShellReady=false;
+let propsHeading=null;
+let extraDl=null;
+const propCells=new Map();
+const knownPropKeys=new Set();
+
+const PROP_GROUPS=[
+  ["Genel bilgiler",{name:"Ad",description:"Açıklama",classname:"Mobi kodu",id:"Mobi ID",revision:"Revizyon",category:"Kategori",furniline:"Koleksiyon",rare:"Nadire"}],
+  ["Kullanım",{cansiton:"Oturulabilir",canlayon:"Yatılabilir",canstandon:"Üzerinde durulabilir",canputstuffon:"Üzerine eşya konabilir",tradeable:"Takas edilebilir",recyclable:"Geri dönüştürülebilir",canrelink:"Yeniden bağlanabilir"}],
+  ["Satış ve kiralama",{buyout:"Satın alınabilir",offerid:"Teklif ID",bc:"BC",bcofferid:"BC ID",rentbuyout:"Kiralanabilir",rentofferid:"Kira ID"}],
+  ["Boyut ve görünüm",{footprint:"Boyut",height:"Yükseklik",defaultdir:"Varsayılan yön",partcolors:"Parça renkleri"}],
+  ["Teknik bilgiler",{specialtype:"Özel tür",environment:"Ortam",customparams:"Özel parametreler",adurl:"Reklam bağlantısı",excludeddynamic:"Dinamik Dışı"}]
+];
+const CATEGORIES={bed:"Yatak",chair:"Sandalye",credit:"Kredi",divider:"Bölme",floor:"Zemin",floor_pattern:"Zemin deseni",food:"Yiyecek",games:"Oyunlar",gate:"Kapı",landscape:"Manzara",leaderboards:"Sıralama tabloları",lighting:"Aydınlatma",music:"Müzik",other:"Diğer",pets:"Evcil hayvanlar",present:"Hediye",rug:"Halı",shelf:"Raf",sound_fx:"Ses efektleri",table:"Masa",teleport:"Işınlayıcı",tent:"Çadır",trophy:"Kupa",vending_machine:"Otomat",wall_decoration:"Duvar dekorasyonu",wallpaper:"Duvar kâğıdı",window:"Pencere",wired:"Düzenek",wired_effect:"Düzenek efekti",wired_condition:"Düzenek koşulu",wired_trigger:"Düzenek tetikleyicisi"};
+
+function formatProp(key,v){
+  if(v==null||v==="")return "—";
+  if(typeof v==="boolean")return v?"Evet":"Hayır";
+  if(key==="category"&&Object.hasOwn(CATEGORIES,v))return CATEGORIES[v];
+  if(key==="partcolors"&&Array.isArray(v.color))return v.color.join(", ")||"—";
+  return typeof v==="object"?JSON.stringify(v):String(v);
+}
+
+function ensurePropsShell(){
+  if(propsShellReady)return;
+  const box=$("props");
+  if(!box)return;
+  box.hidden=false;
+  propsHeading=document.createElement("h2");
+  propsHeading.textContent="Mobi özellikleri";
+  const grid=document.createElement("div");
+  grid.className="properties";
+  for(const [label,fields] of PROP_GROUPS){
+    const block=document.createElement("div"),title=document.createElement("h3"),dl=document.createElement("dl");
+    title.textContent=label;
+    block.append(title,dl);
+    for(const [key,name] of Object.entries(fields)){
+      knownPropKeys.add(key);
+      const row=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
+      row.className="prop";
+      dt.textContent=name;dt.title=key==="footprint"?"xdim × ydim":key;
+      dd.textContent="—";dd.className="empty";
+      row.append(dt,dd);dl.append(row);
+      propCells.set(key,dd);
+    }
+    if(label==="Teknik bilgiler"){
+      extraDl=document.createElement("div");
+      extraDl.className="extra-props";
+      dl.append(extraDl);
+    }
+    grid.append(block);
+  }
+  box.replaceChildren(propsHeading,grid);
+  propsShellReady=true;
+}
+
+window.updateProps=(item,current)=>{
+  ensurePropsShell();
+  if(!item)return;
+  if(propsHeading){
+    propsHeading.textContent=current?"Mobi özellikleri":"Son bilinen özellikler · Güncel kayıt bulunamadı";
+  }
+  let normalized=item;
+  if("xdim" in item || "ydim" in item){
+    const {xdim,ydim,...rest}=item;
+    normalized={...rest,footprint:xdim==null||ydim==null||xdim===""||ydim===""?null:xdim+" × "+ydim+" kare"};
+  }
+  for(const [key,dd] of propCells){
+    const txt=formatProp(key,normalized[key]);
+    dd.textContent=txt;
+    dd.className=txt==="—"?"empty":"";
+  }
+  if(extraDl){
+    extraDl.replaceChildren();
+    const skip=new Set(["key","type","colors","mask","known","tokens","parts","kind","stateList","area","size","query","statecount","maxstate","states","hastransition","animated","idleanimated"]);
+    for(const [key,val] of Object.entries(normalized)){
+      if(knownPropKeys.has(key)||skip.has(key))continue;
+      const row=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
+      row.className="prop";
+      dt.textContent=key;dt.title=key;
+      const txt=formatProp(key,val);
+      dd.textContent=txt;
+      if(txt==="—")dd.className="empty";
+      row.append(dt,dd);extraDl.append(row);
+    }
+  }
+};
+
+function seedControlIcons(){
+  const r=$("swfRotate"),a=$("swfAnim"),s=$("swfShadow"),c=$("swfCopy"),d=$("swfDownload");
+  if(r&&!r.innerHTML)r.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+  if(a&&!a.innerHTML)a.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M7 5v14l11-7z"/></svg>';
+  if(s&&!s.innerHTML)s.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 20 8.5 12 13 4 8.5Z"/><path class="fill" opacity=".38" d="M12 14.5 20 18 12 21.5 4 18Z"/></svg>';
+  if(c&&!c.innerHTML)c.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  if(d&&!d.innerHTML)d.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg><span>PNG</span>';
+}
+
+function setControlsDisabled(disabled){
+  for(const id of ["swfRotate","swfAnim","swfShadow","swfCopy","swfDownload"]){
+    const el=$(id);
+    if(el)el.disabled=disabled;
+  }
+}
+
+function syncThemeFromParent(){
   const theme=getComputedStyle(parent.document.documentElement);
   for(const key of ["bg","text","surface","line","soft","accent","track"]){
     const source=({soft:"sub",accent:"blue"})[key]||key;
@@ -16,6 +117,22 @@ window.showItem=(item,h,current)=>{
     if(val)document.documentElement.style.setProperty("--"+key,val);
   }
   document.documentElement.style.colorScheme=theme.colorScheme;
+}
+
+ensurePropsShell();
+seedControlIcons();
+syncThemeFromParent();
+
+window.addEventListener("pagehide",()=>{activeSwf?.destroy();activeSwf=null;try{if(!parent?.document?.getElementById("detail")?.open)parent?.document?.getElementById("detailIcon")?.replaceChildren()}catch{}});
+
+window.showItem=(item,h,current)=>{
+  activeSwf?.destroy();
+  activeSwf=null;
+  syncThemeFromParent();
+  ensurePropsShell();
+  seedControlIcons();
+  window.updateProps(item,current);
+
   const image=$("image");
   const loading=$("loading");
   const picture=$("picture");
@@ -46,29 +163,33 @@ window.showItem=(item,h,current)=>{
       }
     }
   }catch{}
+
   picture.oncontextmenu=picture.ondragstart=event=>event.preventDefault();
-  loading.textContent="Görsel yükleniyor…";
-  loading.hidden=false;
-  image.hidden=true;
-  picture.hidden=false;
-  stage.classList.remove("iso-fallback");
-  if(swfMeta){swfMeta.hidden=true;swfMeta.textContent=""}
-  if(swfCanvas)swfCanvas.hidden=true;
-  if(swfZoom)swfZoom.hidden=true;
+  stage.classList.add("iso-fallback");
+  if(swfCanvas){
+    const ctx=swfCanvas.getContext?.("2d");
+    if(ctx)ctx.clearRect(0,0,swfCanvas.width,swfCanvas.height);
+    swfCanvas.hidden=true;
+  }
+  if(swfMeta){swfMeta.textContent="Yükleniyor…";swfMeta.hidden=false}
   if(swfTransBadge)swfTransBadge.hidden=true;
   if(swfDlMenu)swfDlMenu.hidden=true;
-  if(swfControls)swfControls.hidden=true;
   if(swfMenu)swfMenu.hidden=true;
+  if(swfZoom)swfZoom.hidden=false;
+  if(swfControls)swfControls.hidden=false;
+  setControlsDisabled(true);
+  picture.hidden=true;
+  image.hidden=true;
   image.alt=item.name||item.classname;
+
   let fallbackUsed=false;
   function showFallback(){
     if(swfCanvas)swfCanvas.hidden=true;
-    if(swfZoom)swfZoom.hidden=true;
     if(swfTransBadge)swfTransBadge.hidden=true;
     if(swfDlMenu)swfDlMenu.hidden=true;
-    if(swfControls)swfControls.hidden=true;
     if(swfMeta)swfMeta.hidden=true;
     if(swfMenu)swfMenu.hidden=true;
+    setControlsDisabled(true);
     stage.classList.add("iso-fallback");
     picture.hidden=false;
     loading.textContent="Görsel yükleniyor…";
@@ -115,6 +236,8 @@ window.showItem=(item,h,current)=>{
           if(swfZoom)swfZoom.hidden=false;
           if(swfMeta)swfMeta.hidden=false;
           if(swfControls)swfControls.hidden=false;
+          if($("swfCopy"))$("swfCopy").disabled=false;
+          if($("swfDownload"))$("swfDownload").disabled=false;
         },
         onFallback:()=>{
           if(!fallbackUsed){fallbackUsed=true;showFallback()}
@@ -124,48 +247,4 @@ window.showItem=(item,h,current)=>{
   }else{
     showFallback();
   }
-  const box=$("props");
-  box.hidden=false;
-  const heading=document.createElement("h2");
-  heading.textContent=current?"Mobi özellikleri":"Son bilinen özellikler · Güncel kayıt bulunamadı";
-  const grid=document.createElement("div");
-  grid.className="properties";
-  box.replaceChildren(heading,grid);
-  const groups=[
-    ["Genel bilgiler",{name:"Ad",description:"Açıklama",classname:"Mobi kodu",id:"Mobi ID",revision:"Revizyon",category:"Kategori",furniline:"Koleksiyon",rare:"Nadire"}],
-    ["Kullanım",{cansiton:"Oturulabilir",canlayon:"Yatılabilir",canstandon:"Üzerinde durulabilir",canputstuffon:"Üzerine eşya konabilir",tradeable:"Takas edilebilir",recyclable:"Geri dönüştürülebilir",canrelink:"Yeniden bağlanabilir"}],
-    ["Satış ve kiralama",{buyout:"Satın alınabilir",offerid:"Teklif ID",bc:"BC",bcofferid:"BC ID",rentbuyout:"Kiralanabilir",rentofferid:"Kira ID"}],
-    ["Boyut ve görünüm",{footprint:"Boyut",height:"Yükseklik",defaultdir:"Varsayılan yön",partcolors:"Parça renkleri"}],
-    ["Teknik bilgiler",{specialtype:"Özel tür",environment:"Ortam",customparams:"Özel parametreler",adurl:"Reklam bağlantısı",excludeddynamic:"Dinamik Dışı"}]
-  ];
-  const categories={bed:"Yatak",chair:"Sandalye",credit:"Kredi",divider:"Bölme",floor:"Zemin",floor_pattern:"Zemin deseni",food:"Yiyecek",games:"Oyunlar",gate:"Kapı",landscape:"Manzara",leaderboards:"Sıralama tabloları",lighting:"Aydınlatma",music:"Müzik",other:"Diğer",pets:"Evcil hayvanlar",present:"Hediye",rug:"Halı",shelf:"Raf",sound_fx:"Ses efektleri",table:"Masa",teleport:"Işınlayıcı",tent:"Çadır",trophy:"Kupa",vending_machine:"Otomat",wall_decoration:"Duvar dekorasyonu",wallpaper:"Duvar kâğıdı",window:"Pencere",wired:"Düzenek",wired_effect:"Düzenek efekti",wired_condition:"Düzenek koşulu",wired_trigger:"Düzenek tetikleyicisi"};
-  function formatted(key,v){
-    if(v==null||v==="")return "—";
-    if(typeof v==="boolean")return v?"Evet":"Hayır";
-    if(key==="category"&&Object.hasOwn(categories,v))return categories[v];
-    if(key==="partcolors"&&Array.isArray(v.color))return v.color.join(", ")||"—";
-    return typeof v==="object"?JSON.stringify(v):String(v);
-  }
-  if("xdim" in item || "ydim" in item){
-    const {xdim,ydim,...rest}=item;
-    item={...rest,footprint:xdim==null||ydim==null||xdim===""||ydim===""?null:xdim+" × "+ydim+" kare"};
-  }
-  const remaining=new Set(Object.keys(item));
-  for(const [label,fields] of groups){
-    if(label==="Teknik bilgiler")for(const k of remaining)if(!Object.hasOwn(fields,k))fields[k]=k;
-    const block=document.createElement("div"),title=document.createElement("h3"),dl=document.createElement("dl");
-    title.textContent=label;
-    block.append(title,dl);
-    for(const [key,name] of Object.entries(fields)){
-      if(!remaining.delete(key))continue;
-      const row=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
-      row.className="prop";
-      dt.textContent=name;dt.title=key==="footprint"?"xdim × ydim":key;
-      dd.textContent=formatted(key,item[key]);
-      if(dd.textContent==="—")dd.className="empty";
-      row.append(dt,dd);dl.append(row);
-    }
-    if(dl.childElementCount)grid.append(block);
-  }
-
 };

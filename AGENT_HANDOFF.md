@@ -38,7 +38,38 @@ Değişiklik öncesi kopyalar `site/` dışında tutulmaktadır:
 
 ## İnce Ayarlar (Sonrası)
 - `#lobbyNav` ("Ana ekran önizlemesi") bağlantısı 4 sayfanın üst şeridinden kaldırıldı; Lobby'ye yalnızca External Variables ("Ana sayfa takvimi") içindeki `#lobbyLink` üzerinden erişiliyor.
-- Mobi Arşivi arama/filtreleme titremesi (flicker) giderildi: `site/swf-viewer.js` (`v16`) `createListLoader` içine 500 öğelik bellek içi LRU `urlCache` eklendi ve `reset()` artık aktif `blob:` URL'lerini iptal etmiyor; `site/archive.js` (`show()`) görünür liste imzası (`lastCardsSig`) değişmediyse kartları yeniden çizmiyor ve önbellekte hazır olan SWF küçük görsellerini senkron uygulayıp küçük `_icon.png` flaşını engelliyor.
+- Mobi Arşivi arama/filtreleme titremesi (flicker) giderildi: `site/swf-viewer.js` (`v17`) `createListLoader` içine 500 öğelik bellek içi LRU `urlCache` eklendi ve `reset()` artık aktif `blob:` URL'lerini iptal etmiyor; `site/archive.js` (`show()`) görünür liste imzası (`lastCardsSig`) değişmediyse kartları yeniden çizmiyor ve önbellekte hazır olan SWF küçük görsellerini senkron uygulayıp küçük `_icon.png` flaşını engelliyor.
+- **6 Premium UX İyileştirmesi:**
+  1. `site/archive.html` / `archive.js` / `archive.css`: Detay popup'ına `#prevItem` / `#nextItem` (önceki/sonraki mobi geçişi) ve `dialogIn` açılış animasyonu eklendi.
+  2. `site/common.js` & `site/swf-viewer.js` (`v17`): Her sayfada `/` ile `#search` odaklama (`Escape` ile çıkış); mobi popup'ında `Space` (oynat/durdur), `R` (döndür), `C` (görsel kopyala), `↑`/`↓` (durum değiştir), `←`/`→` (önceki/sonraki mobi).
+  3. `site/common.css` / `common.js` / `archive.js`: Global `window.toast()` bildirimi; popup başlığında `classname` ve `ID` tıklanabilir `.copy-chip` ile tek tık kopyalama (`Görsel kopyalandı` toast'ı dahil).
+  4. `site/archive.css` / `archive.js`: Otel/ilk yüklemede ızgara ve liste uyumlu parıldayan iskelet kartlar (`.skel` shimmer).
+  5. `site/archive.js` / `archive.css` & `site/texts.html`: Arama/filtre 0 sonuç verdiğinde ikonlu `.empty-state` ve tek tık **"Filtreleri ve aramayı temizle"** / **"Aramayı temizle"** butonu.
+  6. `site/common.css` / `common.js`: Mobi Arşivi ve Metin Gezgini'nde aşağı kaydırınca çıkan yüzen **"En üste dön (`↑`)"** düğmesi (`#backTop`, reduced-motion uyumlu).
+- **Kalıcı Popup İskeleti + 1:1 Keskin Kart Önizlemeleri:**
+  1. `site/imager.html` (`swf-viewer.js?v=19`, `imager.js?v=swf9`), `site/imager.js`, `site/archive.js`: Popup açıldığında ve `←`/`→` ile mobi değiştirildiğinde iframe yeniden yüklenmez; izometrik arka plan, zoom şeridi, kontrol butonları (`#swfControls` `height: 57px`, `.state-pill` `height: 36px` sabit — mobilde `49px`/`32px`) ve sol taraftaki parametre etiketleri (`ensurePropsShell()`) sabit kalır. Bilinen alanlar `0 ms`'de `showItem(r, h, true)` ile dolar, ek alanlar (`description`, `partcolors` vb.) `updateProps(raw, true)` ile yerinde güncellenir. Sıradaki ve önceki mobinin SWF dosyası arka planda `SwfViewer.prefetchSwf()` ile önden yüklenir.
+  2. `site/swf-viewer.js` (`v19`, `IDB_VERSION = 7`), `site/archive.css`: Izgara küçük görselleri artık `180×112` sabit kutuya sıkıştırılmak yerine **1:1 piksel oranında** kırpılıp `{ blob, dx, dy }` olarak kaydedilir (`renderSceneCropped` + `trimCanvasTransparent`); her kartın `64×32` izometrik karosu `backgroundPosition: calc(50% + dx) calc(50% + dy)` ile mobinin tam Habbo `(0,0)` merkezine hizalanır (popup ile birebir aynı).
+  3. `site/common.css` & `site/common.js`: `#siteToast` artık `popover="manual"` + `showPopover()` ile Top Layer'da açılır; açık `<dialog>` ve gri arka planının her zaman en üstünde görünür.
+- **Yükleme Stabilitesi ve Kayma Düzeltmeleri:**
+  1. `site/common.css`: `html{scrollbar-gutter:stable}` eklendi; dikey kaydırma çubuğu gelip gittiğinde (F5, kısa arama sonucu, popup) tüm sayfanın yatay kayması engellendi.
+  2. `site/archive.css` & `site/archive.js`: Grid `.skel` iskelet kartları `.grid .row` ile birebir hizalandı (`.skel-img` alt çizgisi, `.skel-body` boşlukları, yeni `.skel-specs` / `.skel-meta` alt şeridi, mobilde aynı padding'ler); liste `.skel` padding'i `10px 16px` yapıldı.
+  3. `site/archive.js`: `buildFilterShell()` ve `renderSortLabel()` eklenerek ilk yükleme anında (veri gelmeden önce) sol paneldeki 6 filtre grup başlığı ve `#sortBtn` sıralama etiketi hemen görünür hale getirildi (`#panel` yüklenirken `inert` kalır).
+- **2 Aşamalı Temiz Yükleme (5 Durum → 2 Durum: Dolu İskelet → 3D SWF):**
+  1. `site/archive.html` (`swf-viewer.js?v=20`): İlk ham kare boşluğunu kaldırmak için logo (`decoding="sync" fetchpriority="high"`), `TR/COM/SB` butonları, `#theme` ikonu, 6 kapalı filtre başlığı, `#sortBtn` (`Mobi ID ↓`), `60 / sayfa` ve 12 `.skel` kart doğrudan HTML içinde ön-çizildi.
+  2. `site/swf-viewer.js` (`v20`): `createListLoader` artık tile üzerinde `.swf-loading` shimmer sınıfını yönetiyor (`observe(tileEl, imgEl, item, fallbackUrl)`); küçük `_icon.png` yalnızca SWF başarısız olursa `applyFallback` ile devreye giriyor. `preloadCached(items)` önbellekteki (IndexedDB) ilk kartları `Image.decode()` ile önceden hazırlar.
+  3. `site/archive.css` & `site/archive.js`: `.grid .icon.swf-loading` shimmer stili eklendi (`img` gizli). `load()` içinde `refresh(false, true)` sonrası ilk 16 kart `Promise.race([swfThumbs.preloadCached(...), 250ms])` ile ısıtılıp `#count` ve `#rows` aynı anda güncelleniyor.
+- **Son İnce Ayarlar (4 Küçük Düzeltme):**
+  1. `site/archive.css`: `.grid .skel .skel-body` `gap:5px` → `3px` yapılarak iskelet kart yüksekliği gerçek kartla tam eşitlendi (`-2px`).
+  2. `site/common.css` & `site/common.js`: `.hotel-switch` kayma geçişi ilk yüklemeden sonra `.ready` sınıfıyla (`requestAnimationFrame`) açılıyor; F5'te slider kaymadan doğrudan yerinde duruyor.
+  3. `site/common.css` & `site/common.js`: Tema ikonu animasyonu yalnızca tıklamada (`.theme-btn.animating svg`) çalışıyor; ilk yüklemede sabit duruyor.
+  4. `site/archive.html`: `#size` içine 5 sayfa boyutu seçeneği (`25/30/50/60/100 / sayfa`) baştan yazıldı; `100 / sayfa` genişliği ilk kareden rezerve edilip sağa-sola oynama giderildi.
+- **Ana Sayfa ve Metin Gezgini İçin Aynı 2 Aşamalı Yükleme:**
+  1. `site/index.html`, `site/style.css`, `site/app.js`: Üst bar (`TR/COM/SB`, logo, tema ikonu), 5 kaynak sekmesi (`#tabs`), `#views` ve `#filters` düğmeleri doğrudan HTML içinde ön-çizildi; `#list` içine 1 tarih satırı + 6 satırlı shimmer iskelet kartı (`.skel-stamp`, `.skel-card`, `.skel-row`) eklendi. `switch`/`nav` kayma animasyonu `.ready` sınıfına bağlanarak ilk açılışta kaymadan oturuyor (`controls()` `data-wired` ile ön-çizili düğmelere tıklama bağlar).
+  2. `site/texts.html`: Üst bar (`TR/COM/SB`, logo, tema ikonu), `#status` (`Metinler yükleniyor…`) ve 10 satırlık `.skel-tree-row` shimmer ağaç iskeleti HTML içinde ön-çizildi; otel değiştirirken `renderTreeSkeleton()` devreye giriyor.
+- **Genel İlk Yükleme Geçiş Kilidi (`html.preload`):**
+  1. 4 HTML sayfasında (`index.html`, `archive.html`, `texts.html`, `lobby.html`) `<head>` tema betiğine `document.documentElement.classList.add("preload")` eklendi.
+  2. `site/common.css`: `.preload *,.preload *::before,.preload *::after{transition:none!important}` eklendi (iskelet parıldama animasyonunu etkilemeden tüm kayma/renk geçişlerini ilk açılışta kilitler).
+  3. `site/common.js` & `site/app.js`: Geçişler ve slider `.ready` sınıfı yalnızca `load` + `document.fonts.ready` + çift `rAF` (+ ana sayfada ilk `draw()` sonrası) tamamlandığında açılır.
 
 ## Doğrulama Özeti
 - `node --check`: `common.js`, `app.js`, `archive.js` hatasız (`exit 0`).

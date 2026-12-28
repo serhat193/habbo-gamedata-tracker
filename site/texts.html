@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Metin gezgini · Gamedata Tracker</title><link rel="icon" href="favicon.svg?v=3">
-<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches)</script>
+<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add("preload")</script>
 <link rel="stylesheet" href="common.css">
 <style>
 :root{--card:var(--surface);--fg:var(--text);--muted:var(--sub);--hover:var(--track);--value:var(--green)}
@@ -41,13 +41,26 @@ code{font:13px/1.6 Consolas,monospace;color:var(--muted)}
 summary,.line{overflow-wrap:anywhere}
 .more{color:var(--blue);margin:12px}
 p{padding:6px 18px;color:var(--muted)}
+.empty-state{padding:44px 20px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--muted)}
+.empty-state svg{width:32px;height:32px;opacity:.6}
+.empty-state p{margin:0;padding:0;font-size:14px}
+.empty-state button{margin-top:4px;color:var(--blue)}
 @media(max-width:620px){h1{font-size:20px}.title{margin:20px 0 12px}.tools{flex-wrap:wrap;gap:7px}label{flex-basis:100%}#separator,#sort{flex:1;padding:0 6px;font-size:13px}.line{grid-template-columns:1fr;gap:4px}.children{margin-left:9px}summary{padding:10px;gap:9px}#count{display:block;margin:0;font-size:13px}.meta{font-size:12px;flex-wrap:wrap;gap:5px}button,select{padding:0 9px}}
-@media(prefers-reduced-motion:reduce){summary:before{transition:none}}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+.skel-tree-row{display:flex;align-items:center;gap:12px;min-height:47px;padding:9px 18px}
+.skel-tree-row+.skel-tree-row{border-top:1px solid var(--line)}
+.skel-ico,.skel-bar,.skel-num{border-radius:6px;background:linear-gradient(90deg,var(--hover) 25%,color-mix(in srgb,var(--line) 65%,var(--hover)) 50%,var(--hover) 75%);background-size:200% 100%;animation:shimmer 1.2s ease-in-out infinite}
+.skel-ico{width:18px;height:18px;flex:none}
+.skel-bar{height:13px;width:28%}
+.skel-tree-row:nth-child(2n) .skel-bar{width:38%}
+.skel-tree-row:nth-child(3n) .skel-bar{width:22%}
+.skel-num{height:12px;width:44px;margin-left:auto}
+@media(prefers-reduced-motion:reduce){summary:before{transition:none}.skel-ico,.skel-bar,.skel-num{animation:none}}
 </style>
 <header class="topbar"><div class="topbar-in">
-<a id="brandLink" class="brand" href="index.html" data-page="index.html" title="Ana sayfa" aria-label="Gamedata Tracker ana sayfası"><img src="favicon.svg?v=3" width="32" height="32" alt=""></a>
+<a id="brandLink" class="brand" href="index.html" data-page="index.html" title="Ana sayfa" aria-label="Gamedata Tracker ana sayfası"><img src="favicon.svg?v=3" width="32" height="32" alt="" decoding="sync" fetchpriority="high"></a>
 <span class="page-title">Metin gezgini</span>
-<div id="hotels" class="hotel-switch" role="group" aria-label="Otel"></div><select id="hotel" hidden aria-label="Otel"><option>TR</option><option>COM</option><option>Sandbox</option></select>
+<div id="hotels" class="hotel-switch" role="group" aria-label="Otel"><button type="button" aria-pressed="true">TR</button><button type="button" aria-pressed="false">COM</button><button type="button" aria-pressed="false">SB</button></div><select id="hotel" hidden aria-label="Otel"><option>TR</option><option>COM</option><option>Sandbox</option></select>
 <div class="pages" role="navigation" aria-label="Sayfalar">
 <button type="button" class="icon-btn pages-toggle" aria-expanded="false" aria-controls="pageMenu" title="Sayfalar" aria-label="Sayfalar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg></button>
 <div id="pageMenu" class="page-menu">
@@ -55,13 +68,13 @@ p{padding:6px 18px;color:var(--muted)}
 <a id="archiveLink" class="icon-btn" href="archive.html" data-page="archive.html" title="Mobi Arşivi"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3"/><path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M5 18v2"/><path d="M19 18v2"/></svg><span>Mobi Arşivi</span></a>
 <a id="textsLink" class="icon-btn" href="texts.html" data-page="texts.html" title="Metin gezgini" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M16 12h2"/><path d="M16 8h2"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/><path d="M6 12h2"/><path d="M6 8h2"/></svg><span>Metin gezgini</span></a>
 </div></div>
-<button id="theme" type="button" class="icon-btn" aria-label="Temayı değiştir" title="Temayı değiştir"></button>
+<button id="theme" type="button" class="icon-btn theme-btn" aria-label="Temayı değiştir" title="Temayı değiştir"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
 </div></header>
 <main><div class="title"><h1>External Texts <span id="count"></span></h1><button id="closeAll">Tümünü kapat</button></div>
 <div class="tools"><label><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="Kod veya metin ara" aria-label="Kod veya metin ara"></label>
 <select id="separator" aria-label="Kod ayırıcıları"><option value="both">Nokta ve alt çizgi</option><option value="dot">Yalnızca nokta</option></select>
 <select id="sort" aria-label="Sıralama"><option value="desc">Kayıt sayısı ↓</option><option value="asc">Kayıt sayısı ↑</option><option value="az">Alfabetik A–Z</option><option value="za">Alfabetik Z–A</option></select></div>
-<div class="meta"><span id="status" role="status"></span><span id="source"></span></div><div id="tree"></div></main>
+<div class="meta"><span id="status" role="status">Metinler yükleniyor…</span><span id="source"></span></div><div id="tree" aria-busy="true"><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div></div></main>
 <script src="common.js"></script>
 <script>
 const $=id=>document.getElementById(id),tree=$("tree"),fmt=n=>n.toLocaleString("tr-TR");
@@ -176,7 +189,12 @@ function render(){
  tree.replaceChildren();
  const n=level(tree,items,0);
  $("status").textContent=fmt(n)+" ana dal"+(q?" · "+fmt(items.length)+" eşleşme":"");
- if(!items.length)add(tree,"p","Eşleşen metin bulunamadı.");
+ if(!items.length){
+  const empty=add(tree,"div",null,"empty-state");
+  empty.innerHTML=window.icon?window.icon("search"):"";
+  add(empty,"p","Eşleşen metin bulunamadı.");
+  if(q){const b=add(empty,"button","Aramayı temizle");b.type="button";b.onclick=()=>{$("search").value="";refreshTree();$("search").focus()}}
+ }
 }
 function syncNavLinks(hotel){
  const qs="?"+new URLSearchParams({hotel});
@@ -184,9 +202,19 @@ function syncNavLinks(hotel){
  $("archiveLink").href="archive.html"+qs;
  syncNav(hotel);
 }
+function renderTreeSkeleton(){
+ tree.setAttribute("aria-busy","true");
+ tree.replaceChildren();
+ for(let i=0;i<10;i++){
+  const r=add(tree,"div",null,"skel-tree-row");
+  add(r,"div",null,"skel-ico");
+  add(r,"div",null,"skel-bar");
+  add(r,"div",null,"skel-num");
+ }
+}
 async function load(){
  const id=++ticket;
- opened.clear();rows=[];tree.replaceChildren();$("count").textContent=$("source").textContent="";
+ opened.clear();rows=[];renderTreeSkeleton();$("count").textContent=$("source").textContent="";
  $("status").textContent="Metinler yükleniyor…";
  try{
   const hotel=$("hotel").value;
@@ -196,6 +224,7 @@ async function load(){
   if(!response.ok)throw Error(response.status);
   const records=await response.json();
   if(id!==ticket)return;
+  tree.removeAttribute("aria-busy");
   for(const [key,raw] of Object.entries(records)){
    const parts=splitKey(key);
    for(const val of Array.isArray(raw)?raw:[raw]){

@@ -2,16 +2,16 @@
 <html lang="tr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gamedata Tracker</title>
-<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches)</script>
+<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add("preload")</script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" sizes="any">
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="promos.css">
 <header class="topbar">
 <div class="topbar-in">
-<a id="brandLink" class="brand" href="index.html" data-page="index.html" title="Ana sayfa" aria-label="Gamedata Tracker ana sayfası"><img src="favicon.svg?v=3" width="32" height="32" alt=""></a>
+<a id="brandLink" class="brand" href="index.html" data-page="index.html" title="Ana sayfa" aria-label="Gamedata Tracker ana sayfası"><img src="favicon.svg?v=3" width="32" height="32" alt="" decoding="sync" fetchpriority="high"></a>
 <span class="page-title">Gamedata Tracker</span>
-<div id="hotels" class="hotel-switch" role="group" aria-label="Otel"></div>
+<div id="hotels" class="hotel-switch" role="group" aria-label="Otel"><button type="button" data-key="TR" aria-pressed="true">TR</button><button type="button" data-key="COM" aria-pressed="false">COM</button><button type="button" data-key="Sandbox" aria-pressed="false">SB</button></div>
 <div class="pages" role="navigation" aria-label="Sayfalar">
 <button type="button" class="icon-btn pages-toggle" aria-expanded="false" aria-controls="pageMenu" title="Sayfalar" aria-label="Sayfalar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg></button>
 <div id="pageMenu" class="page-menu">
@@ -19,9 +19,9 @@
 <a id="archiveLink" class="icon-btn" href="archive.html" data-page="archive.html" title="Mobi Arşivi"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3"/><path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M5 18v2"/><path d="M19 18v2"/></svg><span>Mobi Arşivi</span></a>
 <a id="textsLink" class="icon-btn" href="texts.html" data-page="texts.html" title="Metin gezgini"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M16 12h2"/><path d="M16 8h2"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/><path d="M6 12h2"/><path d="M6 8h2"/></svg><span>Metin gezgini</span></a>
 </div></div>
-<button id="theme" type="button" class="icon-btn" aria-label="Temayı değiştir" title="Temayı değiştir"></button>
+<button id="theme" type="button" class="icon-btn theme-btn" aria-label="Temayı değiştir" title="Temayı değiştir"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
 </div>
-<nav class="wrap" id="tabs" aria-label="Veri kaynakları"></nav>
+<nav class="wrap" id="tabs" aria-label="Veri kaynakları"><button type="button" data-key="external_texts" aria-pressed="true">External Texts</button><button type="button" data-key="furnidata" aria-pressed="false">Furnidata</button><button type="button" data-key="external_variables" aria-pressed="false">External Variables</button><button type="button" data-key="productdata" aria-pressed="false">Productdata</button><button type="button" data-key="figurepartlist_json" aria-pressed="false">Figuredata</button></nav>
 </header>
 <div id="quick">
 <div class="wrap">
@@ -41,8 +41,8 @@
 <div class="status"><span>Son kontrol <span id="check">—</span></span>
 <button id="refresh" title="Yayımlanan verileri yenile" aria-label="Yenile"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button></div></div>
 <div class="tools">
-<div id="views" class="switch" role="group" aria-label="Geçmiş görünümü"></div>
-<div id="filters" class="switch" role="group" aria-label="İşlem türü"></div>
+<div id="views" class="switch" role="group" aria-label="Geçmiş görünümü"><button type="button" data-key="important" aria-pressed="true">Önemli değişiklikler</button><button type="button" data-key="all" aria-pressed="false">Tüm değişiklikler</button></div>
+<div id="filters" class="switch" role="group" aria-label="İşlem türü"><button type="button" data-key="" aria-pressed="true">Tümü</button><button type="button" data-key="Eklendi" aria-pressed="false">Eklendi</button><button type="button" data-key="Değiştirildi" aria-pressed="false">Değiştirildi</button><button type="button" data-key="Silindi" aria-pressed="false">Silindi</button></div>
 <label><svg width="18" height="18" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="search" type="search" placeholder="Geçmişte ara" aria-label="Geçmişte ara"></label>
 </div>
 <div id="historyLayout">
@@ -53,7 +53,7 @@
 <button id="backAll">Tüm tarihler</button>
 <button id="newer" aria-label="Daha yeni gün"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button id="older" aria-label="Daha eski gün"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 </div>
-<div id="list">Veriler yükleniyor…</div>
+<div id="list" aria-busy="true"><div class="skel-stamp"><div class="skel-bar"></div></div><div class="skel-card"><div class="skel-row"><div class="skel-art"></div><div class="skel-lines"><div class="skel-line"></div><div class="skel-line short"></div></div></div><div class="skel-row"><div class="skel-art"></div><div class="skel-lines"><div class="skel-line"></div><div class="skel-line short"></div></div></div><div class="skel-row"><div class="skel-art"></div><div class="skel-lines"><div class="skel-line"></div><div class="skel-line short"></div></div></div><div class="skel-row"><div class="skel-art"></div><div class="skel-lines"><div class="skel-line"></div><div class="skel-line short"></div></div></div><div class="skel-row"><div class="skel-art"></div><div class="skel-lines"><div class="skel-line"></div><div class="skel-line short"></div></div></div><div class="skel-row"><div class="skel-art"></div><div class="skel-lines"><div class="skel-line"></div><div class="skel-line short"></div></div></div></div></div>
 <button id="more" hidden>Daha eski kayıtları yükle</button>
  </div></div>
 <dialog id="sheet" aria-label="Tarih seç"><button id="dismiss">Kapat</button></dialog>

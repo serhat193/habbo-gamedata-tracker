@@ -7,7 +7,7 @@ const SWF_PROXY_URL = "https://swf-proxy.serhatdenemesi123.workers.dev/?url=";
 const HABBO_FURNI_CDN = "https://images.habbo.com/dcr/hof_furni/";
 const IDB_NAME = "habbo-swf-thumb-cache";
 const IDB_STORE = "thumbnails";
-const IDB_VERSION = 5;
+const IDB_VERSION = 7;
 const MAX_CONCURRENT_REQUESTS = 4;
 const ANIMATION_FPS = 24;
 
@@ -1129,7 +1129,7 @@ window.SwfViewer = (() => {
     }
 
     if (maxX < minX || maxY < minY) {
-      return { canvas, ctx, width: w, height: h };
+      return { canvas, ctx, width: w, height: h, cropX: 0, cropY: 0 };
     }
 
     const cropX = Math.max(0, minX - pad);
@@ -1138,7 +1138,7 @@ window.SwfViewer = (() => {
     const cropH = Math.min(h - cropY, maxY - minY + 1 + pad * 2);
 
     if (cropX === 0 && cropY === 0 && cropW === w && cropH === h) {
-      return { canvas, ctx, width: w, height: h };
+      return { canvas, ctx, width: w, height: h, cropX: 0, cropY: 0 };
     }
 
     const out = createCanvas(cropW, cropH);
@@ -1154,7 +1154,7 @@ window.SwfViewer = (() => {
     } else {
       outCtx.drawImage(canvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
     }
-    return { canvas: out, ctx: outCtx, width: cropW, height: cropH };
+    return { canvas: out, ctx: outCtx, width: cropW, height: cropH, cropX, cropY };
   }
 
   async function copySceneFrame(scene, frameIndex = 0) {
@@ -1603,7 +1603,11 @@ window.SwfViewer = (() => {
           try {
             const tx = db.transaction(IDB_STORE, "readonly");
             const req = tx.objectStore(IDB_STORE).get(key);
-            req.onsuccess = () => resolve(req.result && req.result.blob ? req.result.blob : null);
+            req.onsuccess = () => {
+              const rec = req.result;
+              if (!rec || !rec.blob) return resolve(null);
+              resolve({ blob: rec.blob, dx: Number(rec.dx) || 0, dy: Number(rec.dy) || 0 });
+            };
             req.onerror = () => resolve(null);
           } catch {
             resolve(null);
@@ -1614,15 +1618,18 @@ window.SwfViewer = (() => {
       }
     }
 
-    async function set(key, blob) {
-      if (!blob) return;
+    async function set(key, entry) {
+      if (!entry) return;
+      const blob = entry.blob || entry;
+      const dx = Number(entry.dx) || 0;
+      const dy = Number(entry.dy) || 0;
       try {
         const db = await openDb();
         if (!db) return;
         await new Promise((resolve) => {
           try {
             const tx = db.transaction(IDB_STORE, "readwrite");
-            tx.objectStore(IDB_STORE).put({ key, blob, ts: Date.now() });
+            tx.objectStore(IDB_STORE).put({ key, blob, dx, dy, ts: Date.now() });
             tx.oncomplete = () => resolve();
             tx.onerror = () => resolve();
           } catch {
@@ -1637,7 +1644,7 @@ window.SwfViewer = (() => {
     return { get, set };
   })();
 
-  function renderStaticThumbBlob(model, item, thumbWidth = 180, thumbHeight = 112) {
+  function renderStaticThumbBlob(model, item) {
     const colorId = getColorId(item.classname);
     const preferredDir = pickInitialDirection(model, item);
     const dirOrder = [
@@ -1656,19 +1663,31 @@ window.SwfViewer = (() => {
     }
     if (!scene) return Promise.resolve(null);
 
-    const w = Math.max(1, Number(thumbWidth) || 180);
-    const h = Math.max(1, Number(thumbHeight) || 112);
-    const canvas = createCanvas(w, h);
-    const ctx = canvas.getContext("2d");
-    renderSceneFrame(ctx, scene, 0, w, h, 1, 4, false, false);
+    const raw = renderSceneCropped(scene, 0, 1);
+    const rawOx = -Math.floor(scene.bounds.minX) + 1;
+    const rawOy = -Math.floor(scene.bounds.minY) + 1;
+    const trimmed = trimCanvasTransparent(raw.canvas, 1);
+    const originX = rawOx - trimmed.cropX;
+    const originY = rawOy - trimmed.cropY;
+    const dx = Math.round(originX - trimmed.width / 2);
+    const dy = Math.round(originY - trimmed.height / 2);
 
     return new Promise((resolve) => {
       try {
-        canvas.toBlob((blob) => resolve(blob || null), "image/png");
+        trimmed.canvas.toBlob(
+          (blob) =>
+            resolve(blob ? { blob, dx, dy, width: trimmed.width, height: trimmed.height } : null),
+          "image/png"
+        );
       } catch {
         resolve(null);
       }
     });
+  }
+
+  function prefetchSwf(item) {
+    if (!item || !buildSwfUrl(item)) return;
+    fetchSwfModel(item, { priority: "low" }).catch(() => {});
   }
 
   /* ------------------------------------------------------------------------
@@ -2611,6 +2630,13 @@ window.SwfViewer = (() => {
             await copySceneFrame(scene, frame);
             if (destroyed) return;
             setCopyIcon(true);
+            try {
+              if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+                window.parent.toast?.("Görsel kopyalandı");
+              }
+            } catch {
+              // ignore cross-origin
+            }
             if (copyTimer) clearTimeout(copyTimer);
             copyTimer = setTimeout(() => {
               copyTimer = 0;
@@ -2697,7 +2723,51 @@ window.SwfViewer = (() => {
           }
         };
         docKeyFn = (e) => {
-          if (e.key === "Escape") hideMenu();
+          if (e.key === "Escape") {
+            hideMenu();
+            return;
+          }
+          if (destroyed || e.ctrlKey || e.metaKey || e.altKey) return;
+          const tag = e.target && e.target.tagName ? String(e.target.tagName).toUpperCase() : "";
+          if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+          if (e.key === " " || e.code === "Space") {
+            if (animBtn && !animBtn.disabled) {
+              e.preventDefault();
+              animBtn.click();
+            }
+          } else if (e.key === "r" || e.key === "R") {
+            if (rotateBtn && !rotateBtn.disabled) {
+              e.preventDefault();
+              rotateBtn.click();
+            }
+          } else if (e.key === "c" || e.key === "C") {
+            if (copyBtn && !copyBtn.disabled) {
+              e.preventDefault();
+              copyBtn.click();
+            }
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            if (visibleStates.length > 1) {
+              switchToState((stateIdx - 1 + visibleStates.length) % visibleStates.length);
+            } else {
+              triggerCycleOrSelf();
+            }
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            triggerCycleOrSelf();
+          } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+            e.preventDefault();
+            try {
+              if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+                window.parent.postMessage(
+                  { type: "detailNav", delta: e.key === "ArrowLeft" ? -1 : 1 },
+                  "*"
+                );
+              }
+            } catch {
+              // ignore
+            }
+          }
         };
         winBlurFn = hideMenu;
         if (typeof document !== "undefined" && document.addEventListener) {
@@ -2735,30 +2805,33 @@ window.SwfViewer = (() => {
     const urlCache = new Map();
     let activeCount = 0;
 
-    function getOrCreateUrl(cacheKey, blob) {
+    function getOrCreateEntry(cacheKey, record) {
       if (urlCache.has(cacheKey)) {
         const existing = urlCache.get(cacheKey);
         urlCache.delete(cacheKey);
         urlCache.set(cacheKey, existing);
         return existing;
       }
-      const url = URL.createObjectURL(blob);
-      urlCache.set(cacheKey, url);
+      const blob = record && record.blob ? record.blob : record;
+      const dx = record && Number.isFinite(record.dx) ? record.dx : 0;
+      const dy = record && Number.isFinite(record.dy) ? record.dy : 0;
+      const entry = { url: URL.createObjectURL(blob), dx, dy };
+      urlCache.set(cacheKey, entry);
       if (urlCache.size > URL_CACHE_LIMIT) {
         const oldestKey = urlCache.keys().next().value;
-        const oldestUrl = urlCache.get(oldestKey);
+        const oldest = urlCache.get(oldestKey);
         urlCache.delete(oldestKey);
         try {
-          URL.revokeObjectURL(oldestUrl);
+          URL.revokeObjectURL(oldest && oldest.url ? oldest.url : oldest);
         } catch {
           // ignore
         }
       }
-      return url;
+      return entry;
     }
 
-    function applyThumbUrl(tileEl, imgEl, url) {
-      if (!tileEl || !url) return;
+    function applyThumbEntry(tileEl, imgEl, entry) {
+      if (!tileEl || !entry || !entry.url) return;
       const targetImg = imgEl || document.createElement("img");
       if (typeof targetImg.removeAttribute === "function") {
         targetImg.removeAttribute("width");
@@ -2774,19 +2847,39 @@ window.SwfViewer = (() => {
         targetImg.dataset.swfLoaded = "1";
         delete targetImg.dataset.src;
       }
+      if (tileEl.classList && typeof tileEl.classList.remove === "function") {
+        tileEl.classList.remove("swf-loading");
+      }
       if (tileEl.classList && typeof tileEl.classList.add === "function") {
         tileEl.classList.add("swf-ready");
       }
-      targetImg.src = url;
+      if (tileEl.style) {
+        const dx = Number(entry.dx) || 0;
+        const dy = Number(entry.dy) || 0;
+        tileEl.style.backgroundPosition = `calc(50% + ${dx}px) calc(50% + ${dy}px)`;
+      }
+      targetImg.hidden = false;
+      targetImg.src = entry.url;
 
       if (!targetImg.isConnected || targetImg.parentElement !== tileEl) {
         tileEl.replaceChildren(targetImg);
       }
     }
 
-    function applyThumbBlob(tileEl, imgEl, blob, cacheKey) {
-      if (!tileEl || !tileEl.isConnected || !blob) return;
-      applyThumbUrl(tileEl, imgEl, getOrCreateUrl(cacheKey, blob));
+    function applyFallback(job) {
+      if (!job || !job.tileEl || !job.tileEl.isConnected) return;
+      if (job.tileEl.classList && typeof job.tileEl.classList.remove === "function") {
+        job.tileEl.classList.remove("swf-loading");
+      }
+      if (job.fallbackUrl && job.imgEl) {
+        job.imgEl.hidden = false;
+        job.imgEl.src = job.fallbackUrl;
+      }
+    }
+
+    function applyThumbRecord(tileEl, imgEl, record, cacheKey) {
+      if (!tileEl || !tileEl.isConnected || !record) return;
+      applyThumbEntry(tileEl, imgEl, getOrCreateEntry(cacheKey, record));
     }
 
     function drainQueue() {
@@ -2799,19 +2892,23 @@ window.SwfViewer = (() => {
           try {
             const cached = await ThumbCache.get(job.cacheKey);
             if (cached) {
-              applyThumbBlob(job.tileEl, job.imgEl, cached, job.cacheKey);
+              applyThumbRecord(job.tileEl, job.imgEl, cached, job.cacheKey);
               return;
             }
             if (!job.tileEl.isConnected) return;
 
             const model = await fetchSwfModel(job.item, { priority: "low" });
-            const blob = await renderStaticThumbBlob(model, job.item, thumbWidth, thumbHeight);
-            if (!blob) return;
+            const thumb = await renderStaticThumbBlob(model, job.item);
+            if (!thumb || !thumb.blob) {
+              applyFallback(job);
+              return;
+            }
 
-            await ThumbCache.set(job.cacheKey, blob);
-            applyThumbBlob(job.tileEl, job.imgEl, blob, job.cacheKey);
+            await ThumbCache.set(job.cacheKey, thumb);
+            applyThumbRecord(job.tileEl, job.imgEl, thumb, job.cacheKey);
           } catch {
-            // Sessiz fallback: mevcut ikon görünmeye devam eder
+            // Sessiz failsafe fallback: SWF başarısızsa mini ikon devreye girer
+            applyFallback(job);
           } finally {
             activeCount--;
             drainQueue();
@@ -2832,10 +2929,10 @@ window.SwfViewer = (() => {
                 if (!job || !tileEl.isConnected) continue;
 
                 if (urlCache.has(job.cacheKey)) {
-                  const cachedUrl = urlCache.get(job.cacheKey);
+                  const cachedEntry = urlCache.get(job.cacheKey);
                   urlCache.delete(job.cacheKey);
-                  urlCache.set(job.cacheKey, cachedUrl);
-                  applyThumbUrl(tileEl, job.imgEl, cachedUrl);
+                  urlCache.set(job.cacheKey, cachedEntry);
+                  applyThumbEntry(tileEl, job.imgEl, cachedEntry);
                   continue;
                 }
 
@@ -2843,7 +2940,7 @@ window.SwfViewer = (() => {
                 ThumbCache.get(job.cacheKey).then((cached) => {
                   if (!tileEl.isConnected) return;
                   if (cached) {
-                    applyThumbBlob(tileEl, job.imgEl, cached, job.cacheKey);
+                    applyThumbRecord(tileEl, job.imgEl, cached, job.cacheKey);
                   } else {
                     queue.push(job);
                     drainQueue();
@@ -2855,26 +2952,68 @@ window.SwfViewer = (() => {
           )
         : null;
 
-    function observe(tileEl, imgEl, item) {
-      if (!tileEl || !buildSwfUrl(item)) return false;
+    function observe(tileEl, imgEl, item, fallbackUrl) {
+      if (!tileEl || !buildSwfUrl(item)) {
+        if (tileEl?.classList?.remove) tileEl.classList.remove("swf-loading");
+        if (fallbackUrl && imgEl) {
+          imgEl.hidden = false;
+          imgEl.src = fallbackUrl;
+        }
+        return false;
+      }
       const cacheKey = thumbCacheKey(item);
       if (urlCache.has(cacheKey)) {
-        const cachedUrl = urlCache.get(cacheKey);
+        const cachedEntry = urlCache.get(cacheKey);
         urlCache.delete(cacheKey);
-        urlCache.set(cacheKey, cachedUrl);
-        applyThumbUrl(tileEl, imgEl, cachedUrl);
+        urlCache.set(cacheKey, cachedEntry);
+        applyThumbEntry(tileEl, imgEl, cachedEntry);
         return true;
       }
       if (!observer) return false;
+      if (tileEl.classList && typeof tileEl.classList.add === "function") {
+        tileEl.classList.add("swf-loading");
+      }
       const job = {
         tileEl,
         imgEl,
         item,
         cacheKey,
+        fallbackUrl: fallbackUrl || "",
       };
       entryByTile.set(tileEl, job);
       observer.observe(tileEl);
-      return false;
+      return true;
+    }
+
+    async function preloadCached(items) {
+      if (!Array.isArray(items) || !items.length) return;
+      try {
+        await Promise.all(
+          items.map(async (item) => {
+            try {
+              if (!item || !buildSwfUrl(item)) return;
+              const cacheKey = thumbCacheKey(item);
+              let entry = urlCache.get(cacheKey);
+              if (!entry) {
+                const cached = await ThumbCache.get(cacheKey);
+                if (!cached) return;
+                entry = getOrCreateEntry(cacheKey, cached);
+              }
+              if (entry && entry.url && typeof Image !== "undefined") {
+                const im = new Image();
+                im.src = entry.url;
+                if (typeof im.decode === "function") {
+                  await im.decode().catch(() => {});
+                }
+              }
+            } catch {
+              // Tek öğe hatası prewarm'ı durdurmaz
+            }
+          })
+        );
+      } catch {
+        // IndexedDB kapalıysa sessizce devam et
+      }
     }
 
     function reset() {
@@ -2882,7 +3021,7 @@ window.SwfViewer = (() => {
       queue.length = 0;
     }
 
-    return { observe, reset };
+    return { observe, reset, preloadCached };
   }
 
   return {
@@ -2898,5 +3037,6 @@ window.SwfViewer = (() => {
     copySceneFrame,
     mountDetail,
     createListLoader,
+    prefetchSwf,
   };
 })();

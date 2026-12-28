@@ -30,8 +30,9 @@ function move(bar){
 }
 function controls(id,options,current,select){
   const bar=$(id);
-  if(bar.childElementCount!==options.length){
+  if(!bar.dataset.wired||bar.childElementCount!==options.length){
     bar.replaceChildren();
+    bar.dataset.wired="1";
     for(const [key,label] of options){
       const b=add(bar,"button",label);
       b.dataset.key=key;
@@ -891,6 +892,7 @@ window.addEventListener("resize",()=>{
   syncBar();queueRender();
 });
 
+let slidersReady=false;
 function draw(preserve=false){
   if(!data)return;
   const oldY=-list.getBoundingClientRect().top;
@@ -903,6 +905,10 @@ function draw(preserve=false){
   controls("tabs",Object.entries(names),source,k=>source=k);
   controls("views",[["important","Önemli değişiklikler"],["all","Tüm değişiklikler"]],raw?"all":"important",k=>raw=k==="all");
   controls("filters",[["","Tümü"],...types.map(t=>[t,t])],filter,k=>filter=k);
+  if(!slidersReady){
+    slidersReady=true;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>["hotels","tabs","views","filters"].forEach(id=>$(id)?.classList.add("ready"))));
+  }
   updateBar();
   syncBar();
   $("more").hidden=true;
@@ -966,5 +972,10 @@ function refreshIfStale(){
 }
 document.addEventListener("visibilitychange",refreshIfStale);
 setInterval(refreshIfStale,30000);
+for(const [id,val] of [["hotels",hotel],["tabs",source],["views",raw?"all":"important"],["filters",filter]]){
+  const bar=$(id);if(!bar)continue;
+  for(const b of bar.children)b.setAttribute("aria-pressed",String(b.dataset.key===val));
+  move(bar);
+}
 load();
 
