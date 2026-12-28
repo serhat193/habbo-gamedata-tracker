@@ -1,19 +1,25 @@
 <!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ana ekran önizlemesi · Gamedata Tracker</title>
+<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches)</script>
+<link rel="icon" href="favicon.svg?v=3">
+<link rel="stylesheet" href="common.css">
 <style>
 @font-face{font-family:Ubuntu;src:url(Ubuntu-R.ttf);font-weight:400;font-display:swap}
 @font-face{font-family:Ubuntu;src:url(Ubuntu-B.ttf);font-weight:700;font-display:swap}
-*{box-sizing:border-box}body{margin:0;background:#101318;color:#ebf0f7;font:14px "Segoe UI",sans-serif;color-scheme:dark}main{max-width:1960px;margin:auto;padding:clamp(10px,2vw,30px)}
-header,nav,footer{display:flex;align-items:center;gap:7px;flex-wrap:wrap}header,footer{justify-content:space-between}h1{font-size:20px;letter-spacing:-.5px;margin:6px 0}
-button,input,select{font:inherit;color:inherit;background:#191d24;border:1px solid #303743;border-radius:8px;height:37px;padding:0 10px;min-width:0}button,select{cursor:pointer}button:hover:enabled{border-color:#8db7ff}button:disabled{opacity:.45}button{font-weight:600}footer{color:#a6b1c2;font-size:12px;line-height:1.5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px var(--font)}main{max-width:1960px;margin:auto;padding:clamp(10px,2vw,30px)}
+.lobby-tools,footer{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.lobby-tools{justify-content:flex-end;margin-top:4px}footer{justify-content:space-between;color:var(--sub);font-size:12px;line-height:1.5}
+.lobby-tools :is(button,input){font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:8px;height:36px;padding:0 10px;min-width:0}
+.lobby-tools button{display:inline-grid;place-items:center;cursor:pointer;font-weight:600;transition:background var(--ease),color var(--ease)}
+.lobby-tools button:has(.ico){width:36px;padding:0}
+.lobby-tools button:hover:enabled{background:var(--track);color:var(--blue)}
+.lobby-tools button:disabled{opacity:.45;cursor:default}
 #frame{position:relative;overflow:hidden;border-radius:12px;margin:18px 0 12px;background:#232832}#frame:fullscreen{border-radius:0;margin:0}
 #stage{position:absolute;transform-origin:0 0;color:white;font:12px/1.04 Ubuntu,sans-serif}
 .layer{position:absolute;pointer-events:none;image-rendering:pixelated}.gradient{inset:0;image-rendering:auto;background-repeat:repeat-x;background-size:1px 100%}.left{bottom:0;left:0}.right{bottom:0;right:0}.back{bottom:0;left:50%;transform:translateX(-50%)}.hotel_top,.gradient_top{top:0;left:0}
 #slots{position:absolute;display:grid;grid-template-columns:510px 260px;gap:30px 50px;top:90px;left:256px}
 article{display:flex;gap:32px;min-height:250px;align-items:flex-start;white-space:pre-line;overflow-wrap:anywhere;text-shadow:none}
 article:nth-child(odd){padding-left:50px}article img{width:150px;height:150px;object-fit:scale-down;image-rendering:pixelated}article div{max-width:245px}strong{display:block;font-size:18px;line-height:1.1;margin:4px 0 4px}span.cta{display:block;width:178px;text-align:center;background:linear-gradient(#fff,#d6d6d6);border:1px solid #777;border-radius:5px;color:#222;text-shadow:none;padding:6px;margin-top:12px;font-size:11px;font-weight:bold}u{display:block;margin-top:4px}
-@media(max-width:840px){nav{width:100%;gap:4px}nav>*{padding:0 7px}input{flex:1;font-size:12px}#slots{left:20px;top:42px;gap:32px 12px;grid-template-columns:440px 280px}article{gap:12px;font-size:20px;line-height:1.2;min-height:340px}article:nth-child(odd){padding-left:0}strong{font-size:25px}.left,.right{max-width:55%}}
-@media(prefers-color-scheme:light){body{background:#f6f3eb;color:#182337;color-scheme:light}button,input,select{background:#fffdf7;border-color:#ded9cb}footer{color:#56657a}}
+@media(max-width:840px){.lobby-tools{width:100%;gap:4px}.lobby-tools>*{padding:0 7px}.lobby-tools input{flex:1;font-size:12px}#slots{left:20px;top:42px;gap:32px 12px;grid-template-columns:440px 280px}article{gap:12px;font-size:20px;line-height:1.2;min-height:340px}article:nth-child(odd){padding-left:0}strong{font-size:25px}.left,.right{max-width:55%}}
 @media(min-width:841px){
  article div{max-width:250px;width:250px}
  article div div,u{font:400 11.5px/12.25px Ubuntu,sans-serif;letter-spacing:-.15px}
@@ -21,11 +27,24 @@ article:nth-child(odd){padding-left:50px}article img{width:150px;height:150px;ob
  span.cta{width:178px;height:26px;margin:13px 0 0 -2px;padding:0;line-height:24px;color:#111;border-color:#aaa;border-radius:5px;background:linear-gradient(#fff 0 3px,#f6f6f6 3px 50%,#dadada 50%);box-shadow:inset 0 -2px #ccc}
 }
 </style>
-<main><header><h1>Ana ekran önizlemesi</h1>
-<nav><select id="hotel" aria-label="Otel"><option>TR</option><option>COM</option><option>Sandbox</option></select>
-<button id="prev" title="Önceki değişim">‹</button><input id="date" type="datetime-local" aria-label="Tarih ve saat (TSİ)"><button id="next" title="Sonraki değişim">›</button><button id="now">Şimdi</button><button id="full" title="Tam ekran" aria-label="Tam ekran">⛶</button></nav></header>
+<header class="topbar"><div class="topbar-in">
+<a id="brandLink" class="brand" href="index.html" data-page="index.html" title="Ana sayfa" aria-label="Gamedata Tracker ana sayfası"><img src="favicon.svg?v=3" width="32" height="32" alt=""></a>
+<span class="page-title">Ana ekran önizlemesi</span>
+<div id="hotels" class="hotel-switch" role="group" aria-label="Otel"></div><select id="hotel" hidden aria-label="Otel"><option>TR</option><option>COM</option><option>Sandbox</option></select>
+<div class="pages" role="navigation" aria-label="Sayfalar">
+<button type="button" class="icon-btn pages-toggle" aria-expanded="false" aria-controls="pageMenu" title="Sayfalar" aria-label="Sayfalar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg></button>
+<div id="pageMenu" class="page-menu">
+<a id="homeLink" class="icon-btn" href="index.html" data-page="index.html" title="Ana sayfa"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Ana sayfa</span></a>
+<a id="archiveLink" class="icon-btn" href="archive.html" data-page="archive.html" title="Mobi Arşivi"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3"/><path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M5 18v2"/><path d="M19 18v2"/></svg><span>Mobi Arşivi</span></a>
+<a id="textsLink" class="icon-btn" href="texts.html" data-page="texts.html" title="Metin gezgini"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M16 12h2"/><path d="M16 8h2"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/><path d="M6 12h2"/><path d="M6 8h2"/></svg><span>Metin gezgini</span></a>
+</div></div>
+<button id="theme" type="button" class="icon-btn" aria-label="Temayı değiştir" title="Temayı değiştir"></button>
+</div></header>
+<main><div class="lobby-tools">
+<button id="prev" type="button" title="Önceki değişim" aria-label="Önceki değişim"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><input id="date" type="datetime-local" aria-label="Tarih ve saat (TSİ)"><button id="next" type="button" title="Sonraki değişim" aria-label="Sonraki değişim"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button><button id="now" type="button">Şimdi</button><button id="full" type="button" title="Tam ekran" aria-label="Tam ekran"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button></div>
 <div id="frame"><div id="stage"><div id="art"></div><div id="slots"></div></div></div>
 <footer><span id="info" role="status">Takvim yükleniyor…</span><span>Tarih seçimi yalnızca promosyonları değiştirir. Arka plan güncel temayı gösterir.</span></footer></main>
+<script src="common.js"></script>
 <script>
 const $=id=>document.getElementById(id),frame=$('frame'),stage=$('stage'),date=$('date'),hotel=$('hotel')
 let data,time=null,steps=[],token=0
@@ -53,7 +72,9 @@ function draw(){
  }
  $('info').textContent=hotel.value+' · TSİ · '+(time===null?'Şimdi':'Seçilen tarih')+(data.live?'':' · Son yerel kayıt')+(at<steps[0]?' · Bu tarihte kayıt yok':'')
 }
+function syncHomeLink(){syncNav(hotel.value)}
 async function load(){
+ syncHomeLink()
  const n=++token
  try{
  const res=await fetch('promos-'+hotel.value+'.json',{cache:'no-cache'});if(!res.ok)throw Error()
@@ -82,5 +103,6 @@ hotel.onchange=()=>{data=null;$('slots').replaceChildren();$('art').replaceChild
 $('full').hidden=!document.fullscreenEnabled
 $('full').onclick=()=>frame.requestFullscreen()
 const h=new URLSearchParams(location.search).get('hotel');if(['TR','COM','Sandbox'].includes(h))hotel.value=h
+syncHomeLink()
 load();setInterval(()=>{if(!document.hidden)load()},300000);setInterval(()=>{if(time===null&&document.activeElement!==date&&!document.hidden)draw()},60000)
 </script></html>

@@ -2729,22 +2729,43 @@ window.SwfViewer = (() => {
     const thumbWidth = Number(config.thumbWidth) || Number(config.thumbSize) || 180;
     const thumbHeight = Number(config.thumbHeight) || Number(config.thumbSize) || 112;
 
+    const URL_CACHE_LIMIT = 500;
     const queue = [];
     const entryByTile = new WeakMap();
-    const objectUrls = new Set();
+    const urlCache = new Map();
     let activeCount = 0;
 
-    function applyThumbBlob(tileEl, imgEl, blob) {
-      if (!tileEl || !tileEl.isConnected || !blob) return;
+    function getOrCreateUrl(cacheKey, blob) {
+      if (urlCache.has(cacheKey)) {
+        const existing = urlCache.get(cacheKey);
+        urlCache.delete(cacheKey);
+        urlCache.set(cacheKey, existing);
+        return existing;
+      }
       const url = URL.createObjectURL(blob);
-      objectUrls.add(url);
+      urlCache.set(cacheKey, url);
+      if (urlCache.size > URL_CACHE_LIMIT) {
+        const oldestKey = urlCache.keys().next().value;
+        const oldestUrl = urlCache.get(oldestKey);
+        urlCache.delete(oldestKey);
+        try {
+          URL.revokeObjectURL(oldestUrl);
+        } catch {
+          // ignore
+        }
+      }
+      return url;
+    }
 
+    function applyThumbUrl(tileEl, imgEl, url) {
+      if (!tileEl || !url) return;
       const targetImg = imgEl || document.createElement("img");
       if (typeof targetImg.removeAttribute === "function") {
         targetImg.removeAttribute("width");
         targetImg.removeAttribute("height");
       }
       targetImg.alt = "";
+      targetImg.loading = "eager";
       targetImg.decoding = "async";
       targetImg.onerror = () => {
         // Sessizce bırak
@@ -2763,6 +2784,11 @@ window.SwfViewer = (() => {
       }
     }
 
+    function applyThumbBlob(tileEl, imgEl, blob, cacheKey) {
+      if (!tileEl || !tileEl.isConnected || !blob) return;
+      applyThumbUrl(tileEl, imgEl, getOrCreateUrl(cacheKey, blob));
+    }
+
     function drainQueue() {
       while (activeCount < maxConcurrency && queue.length > 0) {
         const job = queue.shift();
@@ -2773,7 +2799,7 @@ window.SwfViewer = (() => {
           try {
             const cached = await ThumbCache.get(job.cacheKey);
             if (cached) {
-              applyThumbBlob(job.tileEl, job.imgEl, cached);
+              applyThumbBlob(job.tileEl, job.imgEl, cached, job.cacheKey);
               return;
             }
             if (!job.tileEl.isConnected) return;
@@ -2783,7 +2809,7 @@ window.SwfViewer = (() => {
             if (!blob) return;
 
             await ThumbCache.set(job.cacheKey, blob);
-            applyThumbBlob(job.tileEl, job.imgEl, blob);
+            applyThumbBlob(job.tileEl, job.imgEl, blob, job.cacheKey);
           } catch {
             // Sessiz fallback: mevcut ikon görünmeye devam eder
           } finally {
@@ -2805,11 +2831,19 @@ window.SwfViewer = (() => {
                 const job = entryByTile.get(tileEl);
                 if (!job || !tileEl.isConnected) continue;
 
+                if (urlCache.has(job.cacheKey)) {
+                  const cachedUrl = urlCache.get(job.cacheKey);
+                  urlCache.delete(job.cacheKey);
+                  urlCache.set(job.cacheKey, cachedUrl);
+                  applyThumbUrl(tileEl, job.imgEl, cachedUrl);
+                  continue;
+                }
+
                 // Önce IndexedDB önbelleğini anında kontrol et
                 ThumbCache.get(job.cacheKey).then((cached) => {
                   if (!tileEl.isConnected) return;
                   if (cached) {
-                    applyThumbBlob(tileEl, job.imgEl, cached);
+                    applyThumbBlob(tileEl, job.imgEl, cached, job.cacheKey);
                   } else {
                     queue.push(job);
                     drainQueue();
@@ -2822,28 +2856,30 @@ window.SwfViewer = (() => {
         : null;
 
     function observe(tileEl, imgEl, item) {
-      if (!observer || !tileEl || !buildSwfUrl(item)) return;
+      if (!tileEl || !buildSwfUrl(item)) return false;
+      const cacheKey = thumbCacheKey(item);
+      if (urlCache.has(cacheKey)) {
+        const cachedUrl = urlCache.get(cacheKey);
+        urlCache.delete(cacheKey);
+        urlCache.set(cacheKey, cachedUrl);
+        applyThumbUrl(tileEl, imgEl, cachedUrl);
+        return true;
+      }
+      if (!observer) return false;
       const job = {
         tileEl,
         imgEl,
         item,
-        cacheKey: thumbCacheKey(item),
+        cacheKey,
       };
       entryByTile.set(tileEl, job);
       observer.observe(tileEl);
+      return false;
     }
 
     function reset() {
       if (observer) observer.disconnect();
       queue.length = 0;
-      for (const url of objectUrls) {
-        try {
-          URL.revokeObjectURL(url);
-        } catch {
-          // ignore
-        }
-      }
-      objectUrls.clear();
     }
 
     return { observe, reset };

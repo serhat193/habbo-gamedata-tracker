@@ -1,18 +1,10 @@
-:root{--bg:#f6f3eb;--surface:#fffdf7;--text:#182337;--sub:#56657a;--line:#e4dfd3;--track:#eeeae0;--blue:#245bc4;--green:#08744e;--red:#b23c43;--amber:#925908;color-scheme:light;--ease:200ms cubic-bezier(.2,.7,.2,1)}
-.dark{--bg:#101318;--surface:#191d24;--text:#ebf0f7;--sub:#a6b1c2;--line:#303743;--track:#252c37;--blue:#8db7ff;--green:#69d8ac;--red:#ff949a;--amber:#f4be70;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI Variable","Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--font);font-variant-numeric:tabular-nums}
 .wrap{width:min(1080px,94%);margin:auto}
 header{background:var(--surface);border-bottom:1px solid var(--line)}
 .bar,nav,.switch,.heading,.tools,.status,label,.stamp,article,.slot{display:flex;align-items:center;gap:12px}
 .bar{height:64px}
 .logo{width:32px;height:32px;flex:none}
-button#theme{color:var(--text)}
-#theme svg{width:20px;height:20px;stroke-width:1.9}
-@media(prefers-reduced-motion:no-preference){
- #theme svg{animation:themeIn .22s ease-out}
- @keyframes themeIn{from{transform:rotate(-28deg) scale(.8);opacity:.4}}
-}
 svg:not(.logo){width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 h1,h2{font-size:17px;letter-spacing:-.45px;font-weight:620;margin:0 auto 0 0}
 h2{font-size:23px;letter-spacing:-.7px}
@@ -29,15 +21,13 @@ nav{gap:28px;overflow:auto;scrollbar-width:none}
 nav button{height:44px;font-size:14px}
 nav:before{top:auto;bottom:0;height:2px;background:var(--blue);box-shadow:none}
 nav [aria-pressed=true],a{color:var(--blue)}
-:is(#textsLink,#archiveLink){flex:none;margin-right:-6px}
-:is(#textsLink,#archiveLink):focus-visible{outline:2px solid var(--blue)}
-:is(#textsLink,#archiveLink),#theme,#refresh{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--sub)}
-:is(#textsLink,#archiveLink):hover,#theme:hover,#refresh:hover{background:var(--track);color:var(--blue)}
+#refresh{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--sub)}
+#refresh:hover{background:var(--track);color:var(--blue)}
 #refresh:disabled svg{animation:spin .6s linear infinite}
 .heading{margin:28px 0 16px}
 .status{font-size:13px;color:var(--sub);gap:4px}
 .tools{justify-content:space-between;margin-bottom:24px}
-label{color:var(--sub);padding:0 12px;width:280px;height:38px;border:1px solid var(--line);border-radius:9px;background:var(--surface);gap:8px}
+label{color:var(--sub);padding:0 12px;width:280px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--surface);gap:8px}
 input{width:100%;min-width:0;outline:none;color:var(--text)}
 input::placeholder{color:var(--sub)}
 section{margin-bottom:24px;animation:appear var(--ease)}
@@ -73,7 +63,6 @@ footer{font-size:12px;color:var(--sub);overflow-wrap:anywhere;padding:20px 0 36p
 @media(max-width:700px){
 .bar,.heading,.tools{flex-wrap:wrap;gap:8px}
 .bar{height:auto;padding:12px 0 4px}
-#hotels{order:3;width:100%}
 .switch button{flex:1;padding:0 5px;height:36px;font-size:12px}
 nav{gap:20px}
 nav button{font-size:13px}
@@ -209,7 +198,7 @@ article{padding:12px;column-gap:10px}
 #daybar button{min-height:44px}
 #pick{display:flex;align-items:center;gap:6px;margin-right:auto}
 #backAll,#dismiss{color:var(--blue)}
-#older,#newer{width:38px;font-size:18px}
+#older,#newer{display:grid;place-items:center;width:38px;font-size:18px}
 #daybar button:disabled:not(#pick){opacity:.35}
 #pick:disabled{font-size:0;cursor:default}
 #currentDay{font-size:13px}
@@ -293,7 +282,7 @@ body:has(#furniModal[open]){overflow:hidden}
 .furniTop{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 20px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #furniName{font-size:18px}
 #furniInfo{font:12px/1.5 Consolas,monospace;color:var(--sub);margin-top:4px}
-#furniClose{font-size:24px;min-width:36px;height:36px;border-radius:8px;background:var(--track)}
+#furniClose{display:grid;place-items:center;font-size:24px;min-width:36px;height:36px;border-radius:8px;background:var(--track)}
 #furniView{flex:1;min-height:0}
 #furniView iframe{width:100%;height:100%;border:0;display:block}
 @media(max-width:700px){#furniModal{width:100%;height:94dvh;margin:auto 0 0;border-radius:16px 16px 0 0}.furniTop{padding:12px 14px}#furniName{font-size:16px}}

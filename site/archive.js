@@ -17,9 +17,17 @@ const words={...categories,dimmer:'Işık ayarı',extras:'Ekstralar',fortuna:'Fo
 const ops={all:'Tümü',eq:'Eşit',ne:'Eşit değil',gt:'Büyük',ge:'Büyük eşit',lt:'Küçük',le:'Küçük eşit',range:'Arasında',has:'Değeri var',empty:'Değeri yok'}
 const flags={all:'Tümü',yes:'Evet',no:'Hayır',nil:'Tanımsız'},custom={all:'Tümü',in:'İçeriyor',out:'İçermiyor',has:'Dolu',empty:'Boş'}
 const tr=new Intl.Collator('tr',{numeric:true,sensitivity:'base'}),fmt=x=>x.toLocaleString('tr-TR'),norm=s=>String(s??'').toLowerCase().replaceAll('ı','i').normalize('NFD').replace(/\p{M}/gu,'')
-let q=new URLSearchParams(location.search),f={},sort=[['id','desc']],page=1,grid=false,rotate=false,rows=[],refs={},matched=[],seq=0
+let q=new URLSearchParams(location.search),f={},sort=[['id','desc']],page=1,grid=true,rotate=false,rows=[],refs={},matched=[],seq=0
 try{let s=JSON.parse(q.get('state'));if(s){f=s.f;sort=s.sort;page=s.page;grid=s.grid;rotate=s.rotate;$('search').value=s.search;$('size').dataset.value=s.limit}}catch{}
 if(['TR','COM','Sandbox'].includes(q.get('hotel')))$('hotel').value=q.get('hotel')
+function syncNavLinks(){
+ const qs='?'+new URLSearchParams({hotel:$('hotel').value})
+ $('homeLink').href='index.html'+qs
+ $('brandLink').href='index.html'+qs
+ $('textsLink').href='texts.html'+qs
+ syncNav($('hotel').value)
+}
+syncNavLinks()
 for(let n of [25,30,50,60,100])$('size').add(new Option(n+' / sayfa',n))
 const defaultLimit=()=>innerWidth<=680?30:grid?60:50
 $('size').value=$('size').dataset.value||defaultLimit()
@@ -54,12 +62,13 @@ function removeFilter(k){
   op.onchange()
  }
 }
+const GROUP_ICONS={'Genel bilgiler':'info','Kullanım':'hand','Satış ve kiralama':'coins','Boyut ve görünüm':'ruler','Durumlar ve animasyon':'layers','Teknik bilgiler':'code'}
 function build(){
  let root=$('filters'),opened=[...root.children].filter(x=>x.open).map(x=>x.dataset.title)
  root.replaceChildren();refs={}
  for(let [title,g] of Object.entries(fields)){
- let d=el(root,'details');d.dataset.title=title;d.open=opened.includes(title)||Object.keys(g).some(k=>f[k])||title==='Genel bilgiler'
- el(d,'summary',title)
+ let d=el(root,'details');d.dataset.title=title;d.open=opened.includes(title)||Object.keys(g).some(k=>f[k])
+ let sum=el(d,'summary');if(GROUP_ICONS[title])sum.insertAdjacentHTML('beforeend',icon(GROUP_ICONS[title]));el(sum,'span',title)
  for(let [k,t] of Object.entries(g)){
  let field=el(d,'div','','field');field.dataset.key=k
  if(facets.includes(k)){
@@ -143,13 +152,13 @@ function refresh(reset=true){
  refs[k].sum.textContent=names[k]+(f[k]?' · '+f[k].length:'')
  if(open.includes(k))updateCounts(k,extra[k])
  }
- for(let d of $('filters').children){let n=Object.keys(fields[d.dataset.title]).filter(k=>f[k]).length;d.firstChild.textContent=d.dataset.title+(n?' · '+n:'')}
+ for(let d of $('filters').children){let n=Object.keys(fields[d.dataset.title]).filter(k=>f[k]).length;let sp=d.firstChild.querySelector('span');if(sp)sp.textContent=d.dataset.title+(n?' · '+n:'')}
  $('chips').replaceChildren()
  for(let k of keys){
  let v=f[k],text=facets.includes(k)?v.map(x=>label(k,x)).join(', '):bools.includes(k)?flags[v]:[(k==='customparams'?custom:ops)[v[0]],...v.slice(1)].join(' ')
  btn($('chips'),names[k]+' · '+text+'  ×',()=>removeFilter(k))
  }
- $('mobile').textContent='Filtreler'+(keys.length?' · '+keys.length:'')
+ let mobSpan=$('mobile').querySelector('span');if(mobSpan)mobSpan.textContent='Filtreler'+(keys.length?' · '+keys.length:'');else $('mobile').textContent='Filtreler'+(keys.length?' · '+keys.length:'')
  $('apply').textContent=fmt(matched.length)+' mobiyi göster'
  $('count').textContent=fmt(matched.length)+' mobi'
  order(reset)
@@ -163,7 +172,9 @@ function order(reset=true){
  let cmp=typeof x==='string'?tr.compare(x,y):x-y
  if(cmp)return dir==='asc'?cmp:-cmp
  }return a.id-b.id||tr.compare(a.key,b.key)})
- $('sortBtn').textContent=names[sort[0][0]]+(sort[0][1]==='asc'?' ↑':' ↓')+(sort.length>1?' +'+(sort.length-1):'')
+ $('sortBtn').replaceChildren()
+ $('sortBtn').insertAdjacentHTML('beforeend',icon('arrow-up-down'))
+ el($('sortBtn'),'span',names[sort[0][0]]+(sort[0][1]==='asc'?' ↑':' ↓')+(sort.length>1?' +'+(sort.length-1):''))
  show()
 }
 function sorting(){
@@ -227,20 +238,25 @@ async function detail(r){
   frame.src='imager.html?embed=1'
  }catch(e){if(!signal.aborted)$('json').textContent='Ayrıntılar alınamadı. Kapatıp yeniden dene.'}
 }
+let lastCardsSig=''
 function show(){
  let limit=+$('size').value,max=Math.max(1,Math.ceil(matched.length/limit)),box=$('rows')
- page=Math.max(1,Math.min(max,page));icons.disconnect();swfThumbs?.reset();box.className=grid?'grid':'';box.replaceChildren()
+ page=Math.max(1,Math.min(max,page))
  $('list').ariaPressed=String(!grid);$('grid').ariaPressed=String(grid)
  let k=sort[0][0];if(['name','classname'].includes(k))k='id'
  let second=k==='revision'?'id':'revision'
+ const slice=matched.slice((page-1)*limit,page*limit)
+ const cardsSig=[grid?1:0,k,second,innerWidth<=680?1:0,...slice.map(r=>r.key)].join('|')
+ if(cardsSig!==lastCardsSig){
+ lastCardsSig=cardsSig;icons.disconnect();swfThumbs?.reset();box.className=grid?'grid':'';box.replaceChildren()
  if(!grid){let head=el(box,'div','','labels');for(let x of ['','Ad ve kod','Kategori',names[second],'Boyut',names[k]])el(head,'span',x)}
- for(let r of matched.slice((page-1)*limit,page*limit)){
+ for(let r of slice){
  let row=btn(box,'',()=>detail(r));row.className='row'
  let tile=el(row,'span','','icon'),img=el(tile,'img');img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.onerror=()=>tile.textContent='◇'
- icons.observe(img);img.dataset.src='https://images.habbo.com/dcr/hof_furni/'+r.revision+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png'
  let plain=!r.name||r.name.endsWith(' name')
  if(grid){
-  swfThumbs?.observe(tile,img,r)
+  const swfHit=swfThumbs?.observe(tile,img,r)
+  if(!swfHit){img.dataset.src='https://images.habbo.com/dcr/hof_furni/'+r.revision+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png';icons.observe(img)}
   let body=el(row,'div','','card-body')
   let titleText=plain?r.classname:r.name
   let title=el(body,'span',titleText,'card-title');title.title=titleText
@@ -249,6 +265,7 @@ function show(){
   let cat=el(meta,'span',label('category',r.category)||'—','spec-cat');cat.title=cat.textContent
   let sortVal=el(meta,'span',names[k]+' '+(r[k]??'—'),'spec-sort');sortVal.title=names[k]
  }else{
+  img.dataset.src='https://images.habbo.com/dcr/hof_furni/'+r.revision+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png';icons.observe(img)
   let title=el(row,'span',plain?r.classname:r.name)
   if(!plain)el(title,'small',r.classname)
   if(innerWidth<=680)el(title,'small',names[second]+' '+r[second]+(r.size==='∅'?'':' · '+r.size))
@@ -258,17 +275,19 @@ function show(){
  }
  }
  if(!matched.length)el(box,'p','Bu koşullarda mobi bulunamadı.').style.padding='20px'
+ }
  let nav=$('pages');nav.replaceChildren()
  function go(n,t){let b=btn(nav,t,()=>{page=n;show();scrollTo(0,0)});b.disabled=n<1||n>max;b.classList.toggle('on',n===page)}
  go(page-1,'‹');for(let n=1;n<=max;n++){if(n===1||n===max||Math.abs(n-page)<=1)go(n,n);else if(Math.abs(n-page)===2)el(nav,'span','…')}go(page+1,'›');url()
 }
 async function load(){
- request?.abort();request=new AbortController();loading=true;clearTimeout(timer)
+ request?.abort();request=new AbortController();loading=true;clearTimeout(timer);lastCardsSig=''
  icons.disconnect();swfThumbs?.reset();rows=[];matched=[];$('pages').replaceChildren()
  $('panel').inert=true;document.querySelector('section').inert=true
  const token=++seq;$('count').textContent='Mobiler yükleniyor…';$('rows').replaceChildren()
  try{
  const h=$('hotel').value
+ syncNavLinks()
  const {signal}=request
  const index=await get('index.json',signal,'no-cache')
  version=index[h].furnidata.hash
@@ -305,15 +324,6 @@ let timer;$('search').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>refr
 $('hotel').onchange=()=>{page=1;load()}
 $('close').onclick=()=>$('detail').close()
 $('detail').onclick=e=>{if(e.target===$('detail'))$('detail').close()}
-function theme(dark){
-  document.documentElement.classList.toggle("dark",dark);
-  $("theme").innerHTML=dark?'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>':'<svg viewBox="0 0 24 24"><path d="M20.7 14.1A9 9 0 0 1 9.9 3.3 9 9 0 1 0 20.7 14.1Z"/></svg>';
-  $("theme").title=dark?"Açık temaya geç":"Koyu temaya geç";
-  $("theme").setAttribute("aria-label",$("theme").title);
-  localStorage.theme=dark?"dark":"light";
-}
-theme(localStorage.theme==="dark");
-$("theme").onclick=()=>theme(localStorage.theme!=="dark");
 
 load()
 

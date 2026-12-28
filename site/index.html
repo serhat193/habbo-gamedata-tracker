@@ -2,33 +2,30 @@
 <html lang="tr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gamedata Tracker</title>
+<script>document.documentElement.classList.toggle("dark",localStorage.theme?localStorage.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches)</script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg?v=3" sizes="any">
+<link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="promos.css">
-<header>
-<div class="bar wrap">
-<svg class="logo" aria-hidden="true" width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-<rect width="32" height="32" rx="7" fill="#183466"/>
-<path fill="#ffcf52" d="M5 5h5.5v7H16V5h5.5v20H16v-8h-5.5v8H5z"/>
-<g fill="none" stroke-linecap="round">
-<path stroke="#183466" stroke-width="5" d="M25 25l3.5 3.5"/>
-<circle cx="21.5" cy="21.5" r="5" stroke="#183466" stroke-width="4"/>
-<path stroke="#fff" stroke-width="3" d="M25 25l3.5 3.5"/>
-<circle cx="21.5" cy="21.5" r="5" stroke="#fff" stroke-width="2.5"/>
-</g>
-</svg>
-<h1>Gamedata Tracker</h1>
-
-<div id="hotels" class="switch" role="group" aria-label="Otel"></div>
-<a id="archiveLink" href="archive.html" target="_blank" rel="noopener" title="Mobi Arşivi" aria-label="Mobi arşivini yeni sekmede aç"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v7M6 16l-1 5m13-5 1 5"/><rect x="4" y="12" width="16" height="4" rx="1.5"/></svg></a>
-<a id="textsLink" href="texts.html" target="_blank" rel="noopener" title="Metin gezgini" aria-label="Metin gezginini yeni sekmede aç"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 10h13M3 15h18M3 20h10"/></svg></a>
-<button id="theme" aria-label="Temayı değiştir" title="Temayı değiştir"></button>
+<header class="topbar">
+<div class="topbar-in">
+<a id="brandLink" class="brand" href="index.html" data-page="index.html" title="Ana sayfa" aria-label="Gamedata Tracker ana sayfası"><img src="favicon.svg?v=3" width="32" height="32" alt=""></a>
+<span class="page-title">Gamedata Tracker</span>
+<div id="hotels" class="hotel-switch" role="group" aria-label="Otel"></div>
+<div class="pages" role="navigation" aria-label="Sayfalar">
+<button type="button" class="icon-btn pages-toggle" aria-expanded="false" aria-controls="pageMenu" title="Sayfalar" aria-label="Sayfalar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg></button>
+<div id="pageMenu" class="page-menu">
+<a id="homeLink" class="icon-btn" href="index.html" data-page="index.html" title="Ana sayfa" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Ana sayfa</span></a>
+<a id="archiveLink" class="icon-btn" href="archive.html" data-page="archive.html" title="Mobi Arşivi"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v3"/><path d="M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M5 18v2"/><path d="M19 18v2"/></svg><span>Mobi Arşivi</span></a>
+<a id="textsLink" class="icon-btn" href="texts.html" data-page="texts.html" title="Metin gezgini"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M16 12h2"/><path d="M16 8h2"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/><path d="M6 12h2"/><path d="M6 8h2"/></svg><span>Metin gezgini</span></a>
+</div></div>
+<button id="theme" type="button" class="icon-btn" aria-label="Temayı değiştir" title="Temayı değiştir"></button>
 </div>
 <nav class="wrap" id="tabs" aria-label="Veri kaynakları"></nav>
 </header>
 <div id="quick">
 <div class="wrap">
-<button id="goTop" aria-label="En üste dön" title="En üste dön">↑</button>
+<button id="goTop" aria-label="En üste dön" title="En üste dön"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
 <nav id="quickTabs" aria-label="Hızlı sekmeler"></nav>
 <select id="quickSource" aria-label="Veri kaynağı"></select>
 <select id="quickHotel" aria-label="Otel seç"></select>
@@ -37,7 +34,7 @@
 </div></div>
 <main class="wrap">
 <details id="promoBoard" hidden open>
-<summary><h2>Ana sayfa takvimi<a id="lobbyLink" href="lobby.html" target="_blank" rel="noopener" title="Ana sayfa önizlemesi" aria-label="Ana sayfa önizlemesini yeni sekmede aç"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M12 17v4M8 21h8"/></svg></a></h2><span id="promoStatus"></span></summary>
+<summary><h2>Ana sayfa takvimi<a id="lobbyLink" href="lobby.html" title="Ana sayfa önizlemesi" aria-label="Ana sayfa önizlemesi"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M12 17v4M8 21h8"/></svg></a></h2><span id="promoStatus"></span></summary>
 <div id="promoGrid"></div>
 </details>
 <div class="heading"><h2>Değişiklik geçmişi</h2>
@@ -52,9 +49,9 @@
 <aside id="rail" hidden><div id="dates" aria-label="Değişiklik tarihleri"></div></aside>
 <div id="stream">
 <div id="daybar" hidden>
-<button id="pick" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></svg><span id="currentDay"></span>⌄</button>
+<button id="pick" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></svg><span id="currentDay"></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 <button id="backAll">Tüm tarihler</button>
-<button id="newer" aria-label="Daha yeni gün">↑</button><button id="older" aria-label="Daha eski gün">↓</button>
+<button id="newer" aria-label="Daha yeni gün"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button id="older" aria-label="Daha eski gün"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
 </div>
 <div id="list">Veriler yükleniyor…</div>
 <button id="more" hidden>Daha eski kayıtları yükle</button>
@@ -66,9 +63,10 @@
 <footer id="info"></footer>
 </main>
 <dialog id="furniModal" aria-labelledby="furniName">
-<div class="furniTop"><div><h2 id="furniName"></h2><div id="furniInfo"></div></div><button id="furniClose" aria-label="Kapat" autofocus>×</button></div>
+<div class="furniTop"><div><h2 id="furniName"></h2><div id="furniInfo"></div></div><button id="furniClose" aria-label="Kapat" autofocus><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
 <div id="furniView"></div>
 </dialog>
+<script src="common.js"></script>
 <script src="art.js?v=17f1325cdae554ea"></script>
 <script src="promos.js"></script>
 <script src="app.js"></script></html>

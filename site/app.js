@@ -899,15 +899,14 @@ function draw(preserve=false){
   controller?.abort();
   controller=new AbortController();
   clearWindow();
-  controls("hotels",[...new Set(["TR","COM","Sandbox",...Object.keys(data)])].filter(k=>data[k]).map(k=>[k,k]),hotel,k=>hotel=k);
+  controls("hotels",[...new Set(["TR","COM","Sandbox",...Object.keys(data)])].filter(k=>data[k]).map(k=>[k,k==="Sandbox"?"SB":k]),hotel,k=>hotel=k);
   controls("tabs",Object.entries(names),source,k=>source=k);
   controls("views",[["important","Önemli değişiklikler"],["all","Tüm değişiklikler"]],raw?"all":"important",k=>raw=k==="all");
   controls("filters",[["","Tümü"],...types.map(t=>[t,t])],filter,k=>filter=k);
   updateBar();
   syncBar();
   $("more").hidden=true;
-  $("archiveLink").href="archive.html?"+new URLSearchParams({hotel});
-  $("textsLink").href="texts.html?"+new URLSearchParams({hotel});
+  syncNav(hotel);
   promoSchedule(source,hotel);
   const base=data[hotel][source];
   const item=base && !raw?{...base,...feed[hotel]?.[source]}:base;
@@ -959,15 +958,6 @@ async function load(){
     if(!data)$("list").textContent="Veriler yüklenemedi.";
   }finally{checkedAt=Date.now();$("refresh").disabled=false}
 }
-function theme(dark){
-  document.documentElement.classList.toggle("dark",dark);
-  $("theme").innerHTML=dark?'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>':'<svg viewBox="0 0 24 24"><path d="M20.7 14.1A9 9 0 0 1 9.9 3.3 9 9 0 1 0 20.7 14.1Z"/></svg>';
-  $("theme").title=dark?"Açık temaya geç":"Koyu temaya geç";
-  $("theme").setAttribute("aria-label",$("theme").title);
-  localStorage.theme=dark?"dark":"light";
-}
-theme(localStorage.theme==="dark");
-$("theme").onclick=()=>theme(localStorage.theme!=="dark");
 $("refresh").onclick=load;
 $("search").oninput=()=>{clearTimeout(timer);timer=setTimeout(draw,200)};
 $("more").onclick=searchNext;

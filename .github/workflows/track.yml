@@ -99,6 +99,13 @@ jobs:
             sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" site/index.html
             grep -Fq "$asset?v=$version" site/index.html
           done
+          for asset in common.css common.js; do
+            version=$(sha256sum "site/$asset" | cut -c1-16)
+            for page in index.html archive.html texts.html lobby.html; do
+              sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" "site/$page"
+              grep -Fq "$asset?v=$version" "site/$page"
+            done
+          done
           # Only the Pages artifact carries the heartbeat, never the Git history.
           cp "$RUNNER_TEMP/status.json" site/status.json
           sha256sum site/index.json site/index.html site/app.js site/style.css site/status.json > site/version.txt
