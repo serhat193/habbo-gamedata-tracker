@@ -1,23 +1,24 @@
   const categories={bed:"Yatak",chair:"Sandalye",credit:"Kredi",divider:"Bölme",floor:"Zemin",floor_pattern:"Zemin deseni",food:"Yiyecek",games:"Oyunlar",gate:"Kapı",landscape:"Manzara",leaderboards:"Sıralama tabloları",lighting:"Aydınlatma",music:"Müzik",other:"Diğer",pets:"Evcil hayvanlar",present:"Hediye",rug:"Halı",shelf:"Raf",sound_fx:"Ses efektleri",table:"Masa",teleport:"Işınlayıcı",tent:"Çadır",trophy:"Kupa",vending_machine:"Otomat",wall_decoration:"Duvar dekorasyonu",wallpaper:"Duvar kâğıdı",window:"Pencere",wired:"Düzenek",wired_effect:"Düzenek efekti",wired_condition:"Düzenek koşulu",wired_trigger:"Düzenek tetikleyicisi"};
+const specialTypes={'1':'Diğer','2':'Duvar Kağıdı','3':'Zemin Deseni','4':'Manzara','5':'Yapışkan Kağıt','6':'Poster','7':'Trax Paketi','8':'Kaset','9':'Hediye Kutusu','10':'Mobi-Matik Kutusu','11':'Kupa','12':'Kredi Mobisi','13':'At Yele Boyası','14':'Yele Stili','15':'At Vücut Boyası','16':'Eyer','17':'Grup Mobisi','18':'Snowstorm','19':'Canavar Bitki Tohumu','20':'Bitki Canlandırma İksiri','21':'Bitki Tozlaştırma İksiri','22':'Bitki Gübresi','23':'Kıyafet','24':'Mobi Sandığı','25':'Kredi Sandığı'};
 const $=id=>document.getElementById(id),el=(p,t,v='',c='')=>{let a=document.createElement(t);a.textContent=v;a.className=c;p.append(a);return a}
 const btn=(p,t,fn)=>{let b=el(p,'button',t);b.onclick=fn;return b}
 function select(p,map,v,fn,label){let a=el(p,'select');a.ariaLabel=label;for(let [k,t] of Object.entries(map))a.add(new Option(t,k));a.value=v;a.onchange=()=>fn(a.value);return a}
 const fields={
-'Genel bilgiler':{type:'Tür',category:'Kategori',furniline:'Koleksiyon',environment:'Ortam',id:'Mobi ID',revision:'Revizyon',rare:'Nadire'},
+'Genel bilgiler':{type:'Tür',category:'Kategori',furniline:'Koleksiyon',environment:'Ortam',specialtype:'Özel tür',id:'Mobi ID',revision:'Revizyon',rare:'Nadire'},
 'Kullanım':{cansiton:'Oturulabilir',canlayon:'Yatılabilir',canstandon:'Üzerinde durulabilir',canputstuffon:'Üzerine eşya konabilir',tradeable:'Takas edilebilir',recyclable:'Geri dönüştürülebilir',canrelink:'Yeniden bağlanabilir'},
 'Satış ve kiralama':{buyout:'Satın alınabilir',offerid:'Teklif ID',bc:'BC',bcofferid:'BC ID',rentbuyout:'Kiralanabilir',rentofferid:'Kira ID'},
 'Boyut ve görünüm':{size:'Boyut',xdim:'En',ydim:'Boy',area:'Alan',height:'Yükseklik',defaultdir:'Varsayılan yön',colors:'Parça renk sayısı'},
 'Durumlar ve animasyon':{statecount:'Durum sayısı',maxstate:'En yüksek state ID',states:'State ID',hastransition:'Geçiş animasyonu',animated:'Animasyonlu',idleanimated:'Sabit animasyonlu'},
-'Teknik bilgiler':{specialtype:'Özel tür',kind:'Parametre biçimi',parts:'Parametre sayısı',customparams:'Parametre içeriği',excludeddynamic:'Dinamik dışı'}}
+'Teknik bilgiler':{kind:'Parametre biçimi',parts:'Parametre sayısı',customparams:'Parametre içeriği',crafting:'Üretim masası',excludeddynamic:'Dinamik dışı'}}
 const names=Object.assign({name:'Ad',classname:'Mobi kodu'},...Object.values(fields))
 const multiFacets=['states']
-const facets=['type','category','furniline','environment','size','states','kind'],bools='rare cansiton canlayon canstandon canputstuffon tradeable recyclable canrelink buyout bc rentbuyout excludeddynamic hastransition animated idleanimated'.split(' ')
+const facets=['type','category','furniline','environment','specialtype','size','states','kind'],bools='rare cansiton canlayon canstandon canputstuffon tradeable recyclable canrelink buyout bc rentbuyout crafting excludeddynamic hastransition animated idleanimated'.split(' ')
 const sortKeys=Object.keys(names).filter(k=>![...facets,...bools,'customparams'].includes(k))
 const words={...categories,dimmer:'Işık ayarı',extras:'Ekstralar',fortuna:'Fortuna',roller:'Silindir',wired_add_on:'Düzenek eklentisi',room:'Yer mobisi',wall:'Duvar mobisi','∅':'Tanımsız'}
 const ops={all:'Tümü',eq:'Eşit',ne:'Eşit değil',gt:'Büyük',ge:'Büyük eşit',lt:'Küçük',le:'Küçük eşit',range:'Arasında',has:'Değeri var',empty:'Değeri yok'}
 const flags={all:'Tümü',yes:'Evet',no:'Hayır',nil:'Tanımsız'},custom={all:'Tümü',in:'İçeriyor',out:'İçermiyor',has:'Dolu',empty:'Boş'}
 const tr=new Intl.Collator('tr',{numeric:true,sensitivity:'base'}),fmt=x=>x.toLocaleString('tr-TR'),norm=s=>{const t=String(s??'').toLowerCase();return /[^\x00-\x7f]/.test(t)?t.replaceAll('ı','i').normalize('NFD').replace(/\p{M}/gu,''):t}
-let q=new URLSearchParams(location.search),f={},sort=[['id','desc']],page=1,grid=true,rotate=false,rows=[],refs={},matched=[],seq=0
+let q=new URLSearchParams(location.search),f={},sort=[['id','desc']],page=1,grid=true,rotate=false,rows=[],refs={},boolRefs={},matched=[],seq=0
 try{let s=JSON.parse(q.get('state'));if(s){f=s.f;sort=s.sort;page=s.page;grid=s.grid;rotate=s.rotate;$('search').value=s.search;$('size').dataset.value=s.limit}}catch{}
 if(['TR','COM','Sandbox'].includes(q.get('hotel')))$('hotel').value=q.get('hotel')
 function syncNavLinks(){
@@ -32,7 +33,7 @@ $('size').replaceChildren();for(let n of [25,30,50,60,100])$('size').add(new Opt
 const defaultLimit=()=>innerWidth<=680?30:grid?60:50
 $('size').value=$('size').dataset.value||defaultLimit()
 function url(){let state={f,sort,page,grid,rotate,search:$('search').value,limit:$('size').value};history.replaceState(null,'','?'+new URLSearchParams({hotel:$('hotel').value,state:JSON.stringify(state)}))}
-const val=(r,k)=>r[k]??'∅',label=(k,x)=>['category','type'].includes(k)?words[x]||x:x==='∅'?'Tanımsız':x
+const val=(r,k)=>r[k]??'∅',label=(k,x)=>k==='specialtype'?(x==='∅'?'Tanımsız':specialTypes[x]||x):['category','type'].includes(k)?words[x]||x:x==='∅'?'Tanımsız':x
 let selected={}
 function test(r,k){
  let a=f[k],v=r[k]
@@ -65,9 +66,10 @@ function removeFilter(k){
 const GROUP_ICONS={'Genel bilgiler':'info','Kullanım':'hand','Satış ve kiralama':'coins','Boyut ve görünüm':'ruler','Durumlar ve animasyon':'layers','Teknik bilgiler':'code'}
 function build(){
  let root=$('filters'),opened=[...root.children].filter(x=>x.open).map(x=>x.dataset.title)
- root.replaceChildren();refs={}
+ root.replaceChildren();refs={};boolRefs={}
  for(let [title,g] of Object.entries(fields)){
  let d=el(root,'details');d.dataset.title=title;d.open=opened.includes(title)||Object.keys(g).some(k=>f[k])
+ d.ontoggle=()=>{if(d.open&&d.isConnected&&!loading)for(const bk of Object.keys(g))if(bools.includes(bk))updateBoolCounts(bk)}
  let sum=el(d,'summary');if(GROUP_ICONS[title])sum.insertAdjacentHTML('beforeend',icon(GROUP_ICONS[title]));el(sum,'span',title)
  for(let [k,t] of Object.entries(g)){
  let field=el(d,'div','','field');field.dataset.key=k
@@ -82,9 +84,11 @@ function build(){
  if(k==='size'){let l=el(sub,'label','','check'),a=el(l,'input');a.type='checkbox';a.checked=rotate;a.onchange=()=>{rotate=a.checked;refresh()};el(l,'span','Döndürülmüş boyutları dahil et')}
  }else if(bools.includes(k)){
  el(field,'span',t);let box=el(field,'div','','choices')
+ boolRefs[k]={group:d,buttons:[]}
  for(let [v,name] of Object.entries(flags)){if(v==='nil'&&!rows.some(r=>r[k]==null))continue
  let b=btn(box,name,()=>{change(k,v);for(let z of box.children)z.ariaPressed=String(z===b);box.style.setProperty('--i',Array.from(box.children).indexOf(b))})
- b.ariaPressed=String(v===(f[k]||'all'));if(b.ariaPressed==='true')box.style.setProperty('--i',box.children.length-1);b.disabled=v!=='all'&&!rows.some(r=>v==='nil'?r[k]==null:r[k]===(v==='yes'))}
+ b.ariaPressed=String(v===(f[k]||'all'));if(b.ariaPressed==='true')box.style.setProperty('--i',box.children.length-1);b.disabled=v!=='all'&&!rows.some(r=>v==='nil'?r[k]==null:r[k]===(v==='yes'))
+ boolRefs[k].buttons.push({v,b})}
  }else{
  el(field,'span',t);let box=el(field,'div'),op=select(box,k==='customparams'?custom:ops,f[k]?.[0]||'all',()=>{renderInputs();update()},t)
  let inputs=[]
@@ -108,8 +112,8 @@ function updateCounts(k,extras){
  matched.forEach(count)
  if(extras)extras.forEach(count)
  else if(f[k]){
-  const term=norm($('search').value).trim().split(/\s+/),keys=Object.keys(f).filter(y=>y!==k)
-  for(const r of rows)if(!test(r,k)&&term.every(t=>r.query.includes(t))&&keys.every(y=>test(r,y)))count(r)
+  const keys=Object.keys(f).filter(y=>y!==k)
+  for(const r of rows)if(!test(r,k)&&matchSearch(r,activeSearch)&&keys.every(y=>test(r,y)))count(r)
  }
  for(let {x,a,num} of refs[k].items){
   let n=counts.get(x)||0
@@ -129,17 +133,113 @@ function updateCounts(k,extras){
   box.scrollTop=0
  }
 }
+function updateBoolCounts(k,extras){
+ const ref=boolRefs[k]
+ if(!ref)return
+ let hasYes=false,hasNo=false,hasNil=false
+ const mark=r=>{
+  const v=r[k]
+  if(v===true)hasYes=true
+  else if(v===false)hasNo=true
+  else if(v==null)hasNil=true
+ }
+ matched.forEach(mark)
+ if(extras)extras.forEach(mark)
+ else if(f[k]){
+  const keys=Object.keys(f).filter(y=>y!==k)
+  for(const r of rows)if(!test(r,k)&&matchSearch(r,activeSearch)&&keys.every(y=>test(r,y)))mark(r)
+ }
+ for(const {v,b} of ref.buttons){
+  if(v==='all'){b.disabled=false;continue}
+  const has=v==='yes'?hasYes:v==='no'?hasNo:hasNil
+  b.disabled=!has&&b.ariaPressed!=='true'
+ }
+}
+const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+function parseSearch(raw){
+ const trimmed=String(raw??'').trim()
+ if(!trimmed)return null
+ const parts=[];let cur='',inQ=false
+ for(let i=0;i<trimmed.length;i++){
+  const ch=trimmed[i]
+  if(ch==='"'){
+   if(inQ){inQ=false;cur+=ch}
+   else if(trimmed.indexOf('"',i+1)!==-1){inQ=true;cur+=ch}
+   else cur+=ch
+   continue
+  }
+  if(!inQ&&ch==='|'){parts.push(cur);cur='';continue}
+  if(!inQ&&trimmed.startsWith(' OR ',i)){parts.push(cur);cur='';i+=3;continue}
+  cur+=ch
+ }
+ parts.push(cur)
+ const branches=[],allPos=[]
+ const re=/(-?)"([^"]+)"|(\S+)/g
+ for(const part of parts){
+  const pos=[],neg=[]
+  re.lastIndex=0
+  let m
+  while((m=re.exec(part))){
+   if(m[2]!=null){
+    const val=norm(m[2]).trim()
+    if(!val)continue
+    const rx=new RegExp('(?:^|[^a-z0-9])'+escRe(val)+'(?:[^a-z0-9]|$)')
+    if(m[1]==='-')neg.push({rx,val,exact:true})
+    else{pos.push({rx,val,exact:true});allPos.push(val)}
+   }else{
+    const tok=m[3]
+    if(tok.startsWith('-')&&tok.length>1){
+     const val=norm(tok.slice(1))
+     if(val)neg.push({val,exact:false})
+    }else{
+     const val=norm(tok)
+     if(val){pos.push({val,exact:false});allPos.push(val)}
+    }
+   }
+  }
+  if(pos.length||neg.length)branches.push({pos,neg})
+ }
+ if(!branches.length)return null
+ return {rawNorm:norm(trimmed),branches,allPos}
+}
+function matchSearch(r,parsed){
+ if(!parsed)return true
+ const q=r.query
+ return parsed.branches.some(b=>{
+  for(const p of b.pos){if(p.exact?!p.rx.test(q):!q.includes(p.val))return false}
+  for(const n of b.neg){if(n.exact?n.rx.test(q):q.includes(n.val))return false}
+  return true
+ })
+}
+function searchScore(r,parsed){
+ const raw=parsed.rawNorm
+ if(r.nameNorm===raw||r.codeNorm===raw||String(r.id)===raw)return 0
+ for(const t of parsed.allPos){
+  if(r.nameNorm===t||r.nameNorm.startsWith(t+' '))return 1
+ }
+ for(const t of parsed.allPos){
+  const rx=new RegExp('(?:^|[^a-z0-9])'+escRe(t)+'(?:[^a-z0-9]|$)')
+  if(rx.test(r.nameNorm)||rx.test(r.codeNorm))return 2
+ }
+ for(const t of parsed.allPos){
+  if(r.nameNorm.startsWith(t))return 3
+ }
+ return 4
+}
+let activeSearch=null
 function refresh(reset=true,deferShow=false){
  if(loading)return
  clearTimeout(timer)
  if(reset)page=1
- const term=norm($('search').value).trim().split(/\s+/),keys=Object.keys(f)
+ activeSearch=parseSearch($('search').value)
+ const keys=Object.keys(f)
  selected=Object.fromEntries(facets.filter(k=>f[k]).map(k=>[k,new Set(f[k])]))
  const open=facets.filter(k=>refs[k].sum.parentElement.open)
- const extra=Object.fromEntries(open.map(k=>[k,[]]))
+ const openBools=bools.filter(k=>boolRefs[k]?.group.open)
+ const extra=Object.fromEntries([...open,...openBools].map(k=>[k,[]]))
  matched=[]
  scan:for(const r of rows){
-  if(term[0]&&!term.every(t=>r.query.includes(t)))continue
+  if(activeSearch&&!matchSearch(r,activeSearch))continue
   let miss
   for(const k of keys)if(!test(r,k)){
    if(miss||!extra[k])continue scan
@@ -152,6 +252,7 @@ function refresh(reset=true,deferShow=false){
  refs[k].sum.textContent=names[k]+(f[k]?' · '+f[k].length:'')
  if(open.includes(k))updateCounts(k,extra[k])
  }
+ for(let k of openBools)updateBoolCounts(k,extra[k])
  for(let d of $('filters').children){let n=Object.keys(fields[d.dataset.title]).filter(k=>f[k]).length;let sp=d.firstChild.querySelector('span');if(sp)sp.textContent=d.dataset.title+(n?' · '+n:'')}
  $('chips').replaceChildren()
  for(let k of keys){
@@ -180,7 +281,10 @@ function buildFilterShell(){
 }
 function order(reset=true,deferShow=false){
  if(reset)page=1
- matched.sort((a,b)=>{for(let [k,dir] of sort){
+ const scored=activeSearch&&activeSearch.allPos.length?new Map(matched.map(r=>[r,searchScore(r,activeSearch)])):null
+ matched.sort((a,b)=>{
+ if(scored){const sd=scored.get(a)-scored.get(b);if(sd)return sd}
+ for(let [k,dir] of sort){
  let x=a[k],y=b[k];if(x===y)continue
  const nil=v=>v==null||v===''||k.endsWith('offerid')&&v===-1
  if(nil(x)||nil(y)){if(nil(x)&&nil(y))continue;return nil(x)?1:-1}
@@ -298,7 +402,7 @@ async function detail(r){
    }
    startFrame()
   }
-  frame.src='imager.html?embed=1'
+  frame.src='imager.html?embed=1&v=swf12'
  }
 
  if(window.SwfViewer?.prefetchSwf){
@@ -336,6 +440,15 @@ function show(){
   const iconUrl='https://images.habbo.com/dcr/hof_furni/'+r.revision+'/'+encodeURIComponent(r.classname.replaceAll('*','_'))+'_icon.png'
   const swfHandled=swfThumbs?.observe(tile,img,r,iconUrl)
   if(!swfHandled){img.dataset.src=iconUrl;icons.observe(img)}
+  else{
+   const badge=el(tile,'span','','mini-icon')
+   const mini=el(badge,'img')
+   mini.alt='';mini.loading='lazy';mini.decoding='async';mini.fetchPriority='low';mini.referrerPolicy='no-referrer'
+   mini.onload=()=>badge.classList.add('loaded')
+   mini.onerror=()=>badge.remove()
+   mini.dataset.src=iconUrl
+   icons.observe(mini)
+  }
   let body=el(row,'div','','card-body')
   let titleText=plain?r.classname:r.name
   let title=el(body,'span',titleText,'card-title');title.title=titleText
@@ -389,11 +502,14 @@ async function load(){
  data.flags.forEach((k,i)=>r[k]=known&(1<<i)?!!(mask&(1<<i)):null)
  const s=String(r.customparams??'').trim()
  r.tokens=s?s.split(',').map(x=>x.trim()):[];r.parts=r.tokens.length
- r.kind=!s?'Boş':r.tokens.every(x=>/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(x))?(r.parts===1?'Tek sayı':'Çoklu sayı'):'Metin veya karma'
+ r.kind=!s?'Boş':r.tokens.every(x=>/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(x))?(r.parts===1?'Tek sayı':'Çoklu sayı'):(r.parts===1&&/^[a-z0-9_]+$/i.test(s)?'Tek kelime':'Karma metin')
+ r.crafting=r.parts===1&&!/crackable/i.test(r.classname||'')&&(/^[a-z]+\d{2}[a-z]?$/i.test(s)||s.toLowerCase()==='ccreator')
 
  r.stateList=r.states?String(r.states).split(','):['∅']
+ r.specialtype=r.specialtype==null||r.specialtype===''?'∅':String(r.specialtype)
  if(r.xdim!=null&&r.ydim!=null){r.area=r.xdim*r.ydim;r.size=r.xdim+' × '+r.ydim}
  for(let k of facets)if(!r[k])r[k]='∅'
+ r.nameNorm=norm(r.name||'');r.codeNorm=norm(r.classname||'')
  r.query=norm([r.name,r.classname,r.id].join(' '));return r
  })
  loading=false;build();sorting();refresh(false,true)
@@ -417,6 +533,14 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classL
 $('size').onchange=()=>{page=1;show()}
 for(let key of ['grid','list'])$(key).onclick=()=>{grid=key==='grid';$('size').value=defaultLimit();page=1;show()}
 let timer;$('search').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>refresh(),130)}
+const sHelp=$('searchHelp'),sTip=$('searchTip')
+if(sHelp&&sTip){
+ const closeTip=()=>{sTip.hidden=true;sHelp.setAttribute('aria-expanded','false')}
+ sHelp.onclick=e=>{e.stopPropagation();const open=sTip.hidden;sTip.hidden=!open;sHelp.setAttribute('aria-expanded',String(open))}
+ sTip.onclick=e=>e.stopPropagation()
+ document.addEventListener('click',closeTip)
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sTip.hidden)closeTip()})
+}
 $('hotel').onchange=()=>{page=1;load()}
 $('close').onclick=()=>$('detail').close()
 $('prevItem').onclick=()=>stepDetail(-1)

@@ -19,11 +19,13 @@ const PROP_GROUPS=[
   ["Teknik bilgiler",{specialtype:"Özel tür",environment:"Ortam",customparams:"Özel parametreler",adurl:"Reklam bağlantısı",excludeddynamic:"Dinamik Dışı"}]
 ];
 const CATEGORIES={bed:"Yatak",chair:"Sandalye",credit:"Kredi",divider:"Bölme",floor:"Zemin",floor_pattern:"Zemin deseni",food:"Yiyecek",games:"Oyunlar",gate:"Kapı",landscape:"Manzara",leaderboards:"Sıralama tabloları",lighting:"Aydınlatma",music:"Müzik",other:"Diğer",pets:"Evcil hayvanlar",present:"Hediye",rug:"Halı",shelf:"Raf",sound_fx:"Ses efektleri",table:"Masa",teleport:"Işınlayıcı",tent:"Çadır",trophy:"Kupa",vending_machine:"Otomat",wall_decoration:"Duvar dekorasyonu",wallpaper:"Duvar kâğıdı",window:"Pencere",wired:"Düzenek",wired_effect:"Düzenek efekti",wired_condition:"Düzenek koşulu",wired_trigger:"Düzenek tetikleyicisi"};
+const SPECIAL_TYPES={"1":"Diğer","2":"Duvar Kağıdı","3":"Zemin Deseni","4":"Manzara","5":"Yapışkan Kağıt","6":"Poster","7":"Trax Paketi","8":"Kaset","9":"Hediye Kutusu","10":"Mobi-Matik Kutusu","11":"Kupa","12":"Kredi Mobisi","13":"At Yele Boyası","14":"Yele Stili","15":"At Vücut Boyası","16":"Eyer","17":"Grup Mobisi","18":"Snowstorm","19":"Canavar Bitki Tohumu","20":"Bitki Canlandırma İksiri","21":"Bitki Tozlaştırma İksiri","22":"Bitki Gübresi","23":"Kıyafet","24":"Mobi Sandığı","25":"Kredi Sandığı"};
 
 function formatProp(key,v){
   if(v==null||v==="")return "—";
   if(typeof v==="boolean")return v?"Evet":"Hayır";
   if(key==="category"&&Object.hasOwn(CATEGORIES,v))return CATEGORIES[v];
+  if(key==="specialtype"){const s=String(v);return Object.hasOwn(SPECIAL_TYPES,s)?SPECIAL_TYPES[s]:s;}
   if(key==="partcolors"&&Array.isArray(v.color))return v.color.join(", ")||"—";
   return typeof v==="object"?JSON.stringify(v):String(v);
 }
@@ -79,7 +81,7 @@ window.updateProps=(item,current)=>{
   }
   if(extraDl){
     extraDl.replaceChildren();
-    const skip=new Set(["key","type","colors","mask","known","tokens","parts","kind","stateList","area","size","query","statecount","maxstate","states","hastransition","animated","idleanimated"]);
+    const skip=new Set(["key","type","colors","mask","known","tokens","parts","kind","crafting","stateList","area","size","query","nameNorm","codeNorm","statecount","maxstate","states","hastransition","animated","idleanimated"]);
     for(const [key,val] of Object.entries(normalized)){
       if(knownPropKeys.has(key)||skip.has(key))continue;
       const row=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");

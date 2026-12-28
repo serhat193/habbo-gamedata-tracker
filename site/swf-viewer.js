@@ -932,6 +932,7 @@ window.SwfViewer = (() => {
     if (Number.isFinite(def) && def > 4 && dirs.includes(def)) return def;
     if (dirs.includes(4)) return 4;
     if (dirs.includes(2)) return 2;
+    if (dirs.includes(6)) return 6;
     if (Number.isFinite(def) && dirs.includes(def)) return def;
     return dirs[0];
   }
@@ -2898,6 +2899,7 @@ window.SwfViewer = (() => {
       }
       if (tileEl.classList && typeof tileEl.classList.remove === "function") {
         tileEl.classList.remove("swf-loading");
+        tileEl.classList.remove("swf-fallback");
       }
       if (tileEl.classList && typeof tileEl.classList.add === "function") {
         tileEl.classList.add("swf-ready");
@@ -2919,6 +2921,9 @@ window.SwfViewer = (() => {
       if (!job || !job.tileEl || !job.tileEl.isConnected) return;
       if (job.tileEl.classList && typeof job.tileEl.classList.remove === "function") {
         job.tileEl.classList.remove("swf-loading");
+      }
+      if (job.tileEl.classList && typeof job.tileEl.classList.add === "function") {
+        job.tileEl.classList.add("swf-fallback");
       }
       if (job.fallbackUrl && job.imgEl) {
         job.imgEl.hidden = false;

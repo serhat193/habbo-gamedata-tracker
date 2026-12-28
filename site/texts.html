@@ -45,7 +45,20 @@ p{padding:6px 18px;color:var(--muted)}
 .empty-state svg{width:32px;height:32px;opacity:.6}
 .empty-state p{margin:0;padding:0;font-size:14px}
 .empty-state button{margin-top:4px;color:var(--blue)}
-@media(max-width:620px){h1{font-size:20px}.title{margin:20px 0 12px}.tools{flex-wrap:wrap;gap:7px}label{flex-basis:100%}#separator,#sort{flex:1;padding:0 6px;font-size:13px}.line{grid-template-columns:1fr;gap:4px}.children{margin-left:9px}summary{padding:10px;gap:9px}#count{display:block;margin:0;font-size:13px}.meta{font-size:12px;flex-wrap:wrap;gap:5px}button,select{padding:0 9px}}
+.search-box{position:relative;flex:1;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);height:36px;padding:0 36px 0 12px;color:var(--muted);min-width:0}
+.search-box:focus-within{outline:2px solid var(--blue)}
+.search-box svg{flex:none}
+.search-help{position:absolute;right:7px;top:50%;transform:translateY(-50%);width:22px;height:22px;min-width:22px;padding:0;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--muted);font:600 12px/1 var(--font);display:grid;place-items:center}
+.search-help:hover,.search-help[aria-expanded=true]{background:var(--hover);color:var(--blue);border-color:var(--blue)}
+.search-tip{position:absolute;top:calc(100% + 8px);right:0;z-index:40;width:244px;max-width:calc(100vw - 24px);padding:9px 11px;border-radius:10px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 28px #0004;display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--fg);transform-origin:calc(100% - 18px) top;animation:tipIn 130ms cubic-bezier(.2,.7,.2,1)}
+.search-tip::before{content:"";position:absolute;top:-5px;right:13px;width:8px;height:8px;background:var(--card);border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
+@keyframes tipIn{from{opacity:0;transform:scale(.94) translateY(-4px)}to{opacity:1;transform:none}}
+.search-tip[hidden]{display:none!important}
+.search-tip b{font-size:13px;color:var(--fg)}
+.search-tip div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.search-tip code{font:600 11.5px/1.2 Consolas,"Cascadia Mono",monospace;padding:3px 6px;border-radius:5px;background:var(--hover);color:var(--blue);white-space:nowrap}
+.search-tip div span{color:var(--muted);text-align:right;font-size:12px}
+@media(max-width:620px){h1{font-size:20px}.title{margin:20px 0 12px}.tools{flex-wrap:wrap;gap:7px}.search-box,label{flex-basis:100%}#separator,#sort{flex:1;padding:0 6px;font-size:13px}.line{grid-template-columns:1fr;gap:4px}.children{margin-left:9px}summary{padding:10px;gap:9px}#count{display:block;margin:0;font-size:13px}.meta{font-size:12px;flex-wrap:wrap;gap:5px}button,select{padding:0 9px}}
 @keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
 .skel-tree-row{display:flex;align-items:center;gap:12px;min-height:47px;padding:9px 18px}
 .skel-tree-row+.skel-tree-row{border-top:1px solid var(--line)}
@@ -55,7 +68,7 @@ p{padding:6px 18px;color:var(--muted)}
 .skel-tree-row:nth-child(2n) .skel-bar{width:38%}
 .skel-tree-row:nth-child(3n) .skel-bar{width:22%}
 .skel-num{height:12px;width:44px;margin-left:auto}
-@media(prefers-reduced-motion:reduce){summary:before{transition:none}.skel-ico,.skel-bar,.skel-num{animation:none}}
+@media(prefers-reduced-motion:reduce){summary:before{transition:none}.skel-ico,.skel-bar,.skel-num,.search-tip{animation:none}}
 </style>
 <header class="topbar"><div class="topbar-in">
 <a id="brandLink" class="brand" href="index.html" data-page="index.html" title="Ana sayfa" aria-label="Gamedata Tracker ana sayfası"><img src="favicon.svg?v=3" width="32" height="32" alt="" decoding="sync" fetchpriority="high"></a>
@@ -71,7 +84,7 @@ p{padding:6px 18px;color:var(--muted)}
 <button id="theme" type="button" class="icon-btn theme-btn" aria-label="Temayı değiştir" title="Temayı değiştir"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
 </div></header>
 <main><div class="title"><h1>External Texts <span id="count"></span></h1><button id="closeAll">Tümünü kapat</button></div>
-<div class="tools"><label><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="Kod veya metin ara" aria-label="Kod veya metin ara"></label>
+<div class="tools"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="Kod veya metin ara" aria-label="Kod veya metin ara"><button type="button" id="searchHelp" class="search-help" title="Arama ipuçları" aria-label="Arama ipuçları" aria-expanded="false" aria-controls="searchTip">?</button><div id="searchTip" class="search-tip" hidden role="tooltip"><b>Arama ipuçları</b><div><code>"kelime"</code><span>Tam kelime veya ifade</span></div><div><code>-kelime</code><span>Kelimeyi hariç tut</span></div><div><code>a | b</code><span>İkisinden biri (VEYA)</span></div></div></div>
 <select id="separator" aria-label="Kod ayırıcıları"><option value="both">Nokta ve alt çizgi</option><option value="dot">Yalnızca nokta</option></select>
 <select id="sort" aria-label="Sıralama"><option value="desc">Kayıt sayısı ↓</option><option value="asc">Kayıt sayısı ↑</option><option value="az">Alfabetik A–Z</option><option value="za">Alfabetik Z–A</option></select></div>
 <div class="meta"><span id="status" role="status">Metinler yükleniyor…</span><span id="source"></span></div><div id="tree" aria-busy="true"><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div></div></main>
@@ -182,18 +195,67 @@ function level(parent,items,depth){
  });
  return map.size;
 }
+const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+function parseSearch(raw){
+ const trimmed=String(raw??"").trim();
+ if(!trimmed)return null;
+ const parts=[];let cur="",inQ=false;
+ for(let i=0;i<trimmed.length;i++){
+  const ch=trimmed[i];
+  if(ch==='"'){
+   if(inQ){inQ=false;cur+=ch}
+   else if(trimmed.indexOf('"',i+1)!==-1){inQ=true;cur+=ch}
+   else cur+=ch;
+   continue;
+  }
+  if(!inQ&&ch==="|"){parts.push(cur);cur="";continue}
+  if(!inQ&&trimmed.startsWith(" OR ",i)){parts.push(cur);cur="";i+=3;continue}
+  cur+=ch;
+ }
+ parts.push(cur);
+ const branches=[],re=/(-?)"([^"]+)"|(\S+)/g;
+ for(const part of parts){
+  const pos=[],neg=[];
+  re.lastIndex=0;
+  let m;
+  while((m=re.exec(part))){
+   if(m[2]!=null){
+    const val=fold(m[2]).trim();
+    if(!val)continue;
+    const rx=new RegExp("(?:^|[^a-z0-9\\u00c0-\\u024f])"+escRe(val)+"(?:[^a-z0-9\\u00c0-\\u024f]|$)");
+    if(m[1]==="-")neg.push({rx,val,exact:true});
+    else pos.push({rx,val,exact:true});
+   }else{
+    const tok=m[3];
+    if(tok.startsWith("-")&&tok.length>1){const val=fold(tok.slice(1));if(val)neg.push({val,exact:false})}
+    else{const val=fold(tok);if(val)pos.push({val,exact:false})}
+   }
+  }
+  if(pos.length||neg.length)branches.push({pos,neg});
+ }
+ return branches.length?branches:null;
+}
+function matchSearch(r,branches){
+ if(!branches)return true;
+ const q=r.find;
+ return branches.some(b=>{
+  for(const p of b.pos){if(p.exact?!p.rx.test(q):!q.includes(p.val))return false}
+  for(const n of b.neg){if(n.exact?n.rx.test(q):q.includes(n.val))return false}
+  return true;
+ });
+}
 function render(){
  if(!rows.length)return;
- const q=fold($("search").value.trim());
- const items=q?rows.filter(r=>r.find.includes(q)):rows;
+ const rawQ=$("search").value.trim(),parsed=parseSearch(rawQ);
+ const items=parsed?rows.filter(r=>matchSearch(r,parsed)):rows;
  tree.replaceChildren();
  const n=level(tree,items,0);
- $("status").textContent=fmt(n)+" ana dal"+(q?" · "+fmt(items.length)+" eşleşme":"");
+ $("status").textContent=fmt(n)+" ana dal"+(parsed?" · "+fmt(items.length)+" eşleşme":"");
  if(!items.length){
   const empty=add(tree,"div",null,"empty-state");
   empty.innerHTML=window.icon?window.icon("search"):"";
   add(empty,"p","Eşleşen metin bulunamadı.");
-  if(q){const b=add(empty,"button","Aramayı temizle");b.type="button";b.onclick=()=>{$("search").value="";refreshTree();$("search").focus()}}
+  if(rawQ){const b=add(empty,"button","Aramayı temizle");b.type="button";b.onclick=()=>{$("search").value="";refreshTree();$("search").focus()}}
  }
 }
 function syncNavLinks(hotel){
@@ -245,12 +307,20 @@ async function load(){
 $("hotel").onchange=load;$("sort").onchange=render;
 function refreshTree(){
  opened.clear();
- const q=fold($("search").value.trim());
- if(q){
-  const hits=rows.filter(r=>r.find.includes(q));
+ const parsed=parseSearch($("search").value);
+ if(parsed){
+  const hits=rows.filter(r=>matchSearch(r,parsed));
   if(hits.length<=40)for(const row of hits)for(let i=1;i<row.parts.length;i++)opened.add(JSON.stringify(row.parts.slice(0,i)));
  }
  render();
+}
+const sHelp=$("searchHelp"),sTip=$("searchTip");
+if(sHelp&&sTip){
+ const closeTip=()=>{sTip.hidden=true;sHelp.setAttribute("aria-expanded","false")};
+ sHelp.onclick=e=>{e.stopPropagation();const open=sTip.hidden;sTip.hidden=!open;sHelp.setAttribute("aria-expanded",String(open))};
+ sTip.onclick=e=>e.stopPropagation();
+ document.addEventListener("click",closeTip);
+ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!sTip.hidden)closeTip()});
 }
 $("search").oninput=()=>{clearTimeout(timer);timer=setTimeout(refreshTree,150)};
 $("separator").onchange=()=>{
