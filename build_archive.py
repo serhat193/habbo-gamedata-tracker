@@ -5,11 +5,17 @@ from hashlib import sha256
 
 columns = ("id classname name category furniline environment revision xdim ydim height "
            "defaultdir specialtype customparams offerid bcofferid rentofferid "
-           "statecount maxstate states").split()
+           "statecount maxstate states dircount dirs layercount maxframes tags swfkb").split()
 flags = ("rare cansiton canlayon canstandon canputstuffon tradeable recyclable "
-         "canrelink buyout bc rentbuyout excludeddynamic hastransition animated idleanimated").split()
+         "canrelink buyout bc rentbuyout excludeddynamic hastransition animated idleanimated "
+         "hasshadow hasglow hasalpha hascolor").split()
 
 SWF_STATES_PATH = Path("state/furnistatedata.json")
+
+VIS_SHADOW = 1
+VIS_GLOW = 2
+VIS_ALPHA = 4
+VIS_COLOR = 8
 
 def load_swf_states(path=SWF_STATES_PATH):
     path = Path(path)
@@ -18,32 +24,60 @@ def load_swf_states(path=SWF_STATES_PATH):
     return json.loads(path.read_text(encoding="utf8"))
 
 def _state_fields(item, swf_states):
+    empty = {
+        "statecount": None, "maxstate": None, "states": None,
+        "hastransition": None, "animated": None, "idleanimated": None,
+        "dircount": None, "dirs": None, "layercount": None,
+        "maxframes": None, "tags": None, "swfkb": None,
+        "hasshadow": None, "hasglow": None, "hasalpha": None, "hascolor": None,
+    }
     if not swf_states:
-        return None, None, None, None, None, None
+        return empty
     classname = item.get("classname")
     revision = item.get("revision")
     if not classname or revision is None:
-        return None, None, None, None, None, None
+        return empty
     base = str(classname).split("*", 1)[0]
     entry = swf_states.get(f"{base}:{revision}")
-    if not isinstance(entry, (list, tuple)) or len(entry) != 3:
-        return None, None, None, None, None, None
-    main_states, trans_states, animated_int = entry
+    if not isinstance(entry, (list, tuple)) or len(entry) < 3:
+        return empty
+    main_states, trans_states, animated_int = entry[:3]
     main_states = main_states or []
     trans_states = trans_states or []
     all_states = sorted(set(main_states) | set(trans_states))
-    statecount = len(main_states)
-    maxstate = max(all_states) if all_states else None
-    states = ",".join(str(s) for s in all_states) if all_states else None
     anim_bits = int(animated_int) if animated_int else 0
-    return statecount, maxstate, states, bool(trans_states), bool(anim_bits), bool(anim_bits & 1)
+    out = {
+        **empty,
+        "statecount": len(main_states),
+        "maxstate": max(all_states) if all_states else None,
+        "states": ",".join(str(s) for s in all_states) if all_states else None,
+        "hastransition": bool(trans_states),
+        "animated": bool(anim_bits),
+        "idleanimated": bool(anim_bits & 1),
+    }
+    if len(entry) >= 9:
+        directions, visual_bits, layer_count, max_frames, tags, swf_kb = entry[3:9]
+        dirs_list = directions or []
+        tags_list = tags or []
+        vb = int(visual_bits) if visual_bits else 0
+        out.update({
+            "dircount": len(dirs_list) if dirs_list else None,
+            "dirs": ",".join(str(d) for d in dirs_list) if dirs_list else None,
+            "layercount": int(layer_count) if layer_count is not None else None,
+            "maxframes": int(max_frames) if max_frames is not None else None,
+            "tags": ",".join(str(t) for t in tags_list) if tags_list else None,
+            "swfkb": int(swf_kb) if swf_kb is not None else None,
+            "hasshadow": bool(vb & VIS_SHADOW),
+            "hasglow": bool(vb & VIS_GLOW),
+            "hasalpha": bool(vb & VIS_ALPHA),
+            "hascolor": bool(vb & VIS_COLOR),
+        })
+    return out
 
 def compact(items, swf_states=None):
     rows=[]
     for key,item in items.items():
-        statecount,maxstate,states,hastransition,animated,idleanimated=_state_fields(item,swf_states)
-        merged={**item,"statecount":statecount,"maxstate":maxstate,"states":states,
-                "hastransition":hastransition,"animated":animated,"idleanimated":idleanimated}
+        merged={**item, **_state_fields(item,swf_states)}
         mask=known=0
         for bit,name in enumerate(flags):
             if isinstance(merged.get(name),bool):

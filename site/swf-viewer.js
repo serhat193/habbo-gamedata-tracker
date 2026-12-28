@@ -7,7 +7,7 @@ const SWF_PROXY_URL = "https://swf-proxy.serhatdenemesi123.workers.dev/?url=";
 const HABBO_FURNI_CDN = "https://images.habbo.com/dcr/hof_furni/";
 const IDB_NAME = "habbo-swf-thumb-cache";
 const IDB_STORE = "thumbnails";
-const IDB_VERSION = 7;
+const IDB_VERSION = 8;
 const MAX_CONCURRENT_REQUESTS = 8;
 const ANIMATION_FPS = 24;
 
@@ -728,6 +728,59 @@ window.SwfViewer = (() => {
       : Array.from(chosenVis.querySelectorAll("layers > layer"));
     const layerCount = Math.min(26, Math.max(1, numAttr(chosenVis, "layerCount", baseLayers.length || 1)));
 
+    const layerTagSet = new Set();
+    for (const lEl of baseLayers) {
+      const t = (lEl.getAttribute("tag") || "").trim();
+      if (t) layerTagSet.add(t);
+    }
+    for (const dEl of dirEls) {
+      for (const lEl of directChildren(dEl, "layer")) {
+        const t = (lEl.getAttribute("tag") || "").trim();
+        if (t) layerTagSet.add(t);
+      }
+    }
+    const layerTags = Array.from(layerTagSet);
+    const objEl = queryAll("object[visualization]")[0];
+    const visType = objEl ? (objEl.getAttribute("visualization") || "").trim() : "";
+    const isResolutionBadge =
+      (visType === "furniture_achievement_resolution" ||
+        visType === "furniture_badge_display") &&
+      states.includes(2);
+    const flippedDirs = new Set();
+    const visPrefix = `${visSize}_`;
+    for (const [k, info] of indexedAssets.entries()) {
+      if (!info || !info.flipH || !k.startsWith(visPrefix)) continue;
+      const parts = k.split("_");
+      if (parts.length >= 4 && parts[1] !== "sd") {
+        const d = Number(parts[2]);
+        if (Number.isFinite(d)) flippedDirs.add(d);
+      }
+    }
+    const scoreTags = ["hundreds_sprite", "tens_sprite", "ones_sprite"].filter((t) =>
+      layerTagSet.has(t)
+    );
+    const timerTags = [
+      "ten_minutes_sprite",
+      "minutes_sprite",
+      "ten_seconds_sprite",
+      "seconds_sprite",
+    ].filter((t) => layerTagSet.has(t));
+    const specialTags = {
+      color1: layerTagSet.has("COLOR1"),
+      color2: layerTagSet.has("COLOR2"),
+      badge: layerTagSet.has("BADGE"),
+      wiredEmblem: layerTagSet.has("wired_emblem"),
+      scoreTags,
+      timerTags,
+    };
+    specialTags.any =
+      specialTags.color1 ||
+      specialTags.color2 ||
+      specialTags.badge ||
+      specialTags.wiredEmblem ||
+      scoreTags.length > 0 ||
+      timerTags.length > 0;
+
     function resolveLayerColors(colorId, partColors) {
       if (colorId != null && colorsById.has(String(colorId))) {
         return colorsById.get(String(colorId));
@@ -789,20 +842,52 @@ window.SwfViewer = (() => {
         };
 
         const z = attr("z", 0);
+        const hasLayerX = Boolean(
+          (over && over.hasAttribute("x")) || (base && base.hasAttribute("x"))
+        );
+        const hasLayerY = Boolean(
+          (over && over.hasAttribute("y")) || (base && base.hasAttribute("y"))
+        );
+        const layerX = hasLayerX ? attr("x", 0) : 0;
+        const layerY = hasLayerY ? attr("y", 0) : 0;
         const alpha = Math.max(0, Math.min(255, attr("alpha", 255)));
         const ink =
           (over && over.getAttribute("ink")) || (base && base.getAttribute("ink")) || "";
+        const tag =
+          ((over && over.getAttribute("tag")) || (base && base.getAttribute("tag")) || "").trim();
+        if (tag === "wired_emblem" && opts && opts.showWiredEmblem === false) {
+          continue;
+        }
+        if (tag === "BADGE") {
+          if (!(opts && opts.badgeImage)) continue;
+          if (isResolutionBadge && state !== 2) continue;
+        }
         const compositeOp = compositeFromInk(ink);
-        const tintHex = layerColors.get(i) || null;
+        let tintHex = layerColors.get(i) || null;
+        if (opts && opts.tagColors && tag && opts.tagColors[tag]) {
+          const overrideHex = normalizeHex(opts.tagColors[tag]);
+          if (overrideHex) tintHex = overrideHex;
+        }
         const repeat = Math.max(1, Math.min(120, numAttr(animLayer, "frameRepeat", 1)));
 
         const seqEl = animLayer ? directChildren(animLayer, "frameSequence")[0] : null;
         const frameEls = seqEl ? directChildren(seqEl, "frame") : [];
-        const rawFrames = frameEls.length ? frameEls : [null];
+        const forcedTagFrame =
+          opts && opts.tagFrames && tag && opts.tagFrames[tag] != null
+            ? Number(opts.tagFrames[tag])
+            : null;
+        const hasForcedFrame = forcedTagFrame !== null && Number.isFinite(forcedTagFrame);
+        const rawFrames = hasForcedFrame
+          ? [frameEls[0] || null]
+          : frameEls.length
+            ? frameEls
+            : [null];
 
         const frames = rawFrames.map((fEl) => {
           let frameId = 0;
-          if (fEl && fEl.hasAttribute("id")) {
+          if (hasForcedFrame) {
+            frameId = forcedTagFrame;
+          } else if (fEl && fEl.hasAttribute("id")) {
             const rawId = String(fEl.getAttribute("id")).trim();
             if (rawId !== "" && !/^\d+$/.test(rawId)) {
               return null; // örn. "Na" / "N/A" -> bu karede gizli
@@ -810,17 +895,6 @@ window.SwfViewer = (() => {
             frameId = rawId === "" ? 0 : Number(rawId);
           }
 
-          const prefix = `${visSize}_${letter}_${dir}_`;
-          let asset = indexedAssets.get(prefix + frameId);
-          if (!asset && (frameId === 0 || !fEl || !fEl.hasAttribute("id"))) {
-            asset = indexedAssets.get(prefix + "0");
-          }
-          if (!asset) return null;
-
-          let sprite = tintHex ? getTintedSprite(asset.sprite, tintHex) : asset.sprite;
-          if (compositeOp === "lighter") {
-            sprite = getAdditiveSprite(sprite);
-          }
           const fxOff = numAttr(fEl, "x", 0);
           const fyOff = numAttr(fEl, "y", 0);
           let dirOffX = 0;
@@ -834,6 +908,51 @@ window.SwfViewer = (() => {
                 break;
               }
             }
+          }
+
+          const prefix = `${visSize}_${letter}_${dir}_`;
+          let asset = indexedAssets.get(prefix + frameId);
+          if (!asset && (hasForcedFrame || frameId === 0 || !fEl || !fEl.hasAttribute("id"))) {
+            asset = indexedAssets.get(prefix + "0");
+          }
+
+          if (tag === "BADGE" && opts && opts.badgeImage) {
+            const bImg = opts.badgeImage;
+            const bw = bImg.naturalWidth || bImg.width || 0;
+            const bh = bImg.naturalHeight || bImg.height || 0;
+            if (bw > 0 && bh > 0) {
+              let bx;
+              let by;
+              if (hasLayerX || hasLayerY) {
+                const hasDirLayerX = Boolean(over && over.hasAttribute("x"));
+                const mirrorBadgeX = !hasDirLayerX && flippedDirs.has(dir);
+                const baseBx = mirrorBadgeX ? -(layerX + 40) - fxOff : layerX + fxOff;
+                bx = baseBx + dirOffX + Math.round((40 - bw) / 2);
+                by = layerY + fyOff + dirOffY + Math.round((40 - bh) / 2);
+              } else if (asset) {
+                const baseW = asset.sprite.width;
+                const baseH = asset.sprite.height;
+                bx =
+                  (asset.flipH ? asset.x - baseW : -asset.x) +
+                  fxOff +
+                  dirOffX +
+                  Math.round((baseW - bw) / 2);
+                by =
+                  (asset.flipV ? asset.y - baseH : -asset.y) +
+                  fyOff +
+                  dirOffY +
+                  Math.round((baseH - bh) / 2);
+              } else {
+                return null;
+              }
+              return { sprite: bImg, flipH: false, flipV: false, x: bx, y: by };
+            }
+          }
+          if (!asset) return null;
+
+          let sprite = tintHex ? getTintedSprite(asset.sprite, tintHex) : asset.sprite;
+          if (compositeOp === "lighter") {
+            sprite = getAdditiveSprite(sprite);
           }
 
           const drawX = (asset.flipH ? asset.x - sprite.width : -asset.x) + fxOff + dirOffX;
@@ -915,6 +1034,8 @@ window.SwfViewer = (() => {
       states,
       transitions,
       colorsById,
+      layerTags,
+      specialTags,
       findTransition,
       hasShadowForDir,
       getVisibleStates,
@@ -1761,6 +1882,47 @@ window.SwfViewer = (() => {
   const ICON_NEXT =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 
+  const GUILD_PRIMARY_COLORS = [
+    "FFFFFF","EBEBEB","D4D4D4","BDBDBD","A6A6A6","8F8F8F","787878","616161","4C4C4C",
+    "589A00","518E00","498000","417200","396400","315600","294800","213B00","1A2E00",
+    "84DE00","7ACD00","6EB900","62A500","569100","4A7C00","3E6800","325400","274200",
+    "C2EAFF","B3D8EB","A1C3D4","90ADBD","7E98A6","6D838F","5B6E78","4A5961","3A464C",
+    "50C1FB","4AB2E7","43A0D1","3B8FBA","347EA3","2D6C8D","265B76","1E495F","183A4B",
+    "006FCF","0066BF","005CAC","005299","004887","003E74","003461","002A4F","00213E",
+    "9844E7","8C3FD5","7E39C0","7132AB","632C96","552682","48206D","3A1A58","2D1445",
+    "DEA9FF","CD9CEB","B98DD4","A57DBD","916EA6","7C5F8F","685078","544061","42324C",
+    "FF98E3","EB8CD1","D47EBD","BD71A8","A66394","8F557F","78486B","613A56","4C2D44",
+    "F334BF","E030B0","CA2B9F","B4278E","9E227C","881D6B","72185A","5C1449","480F39",
+    "FF2D2D","EB2929","D42525","BD2121","A61D1D","8F1919","781515","611111","4C0D0D",
+    "FFB579","EBA770","D49665","BD865A","A6764F","8F6644","785539","61452E","4C3624",
+    "EC7600","D96D00","C46200","AF5700","9A4D00","844200","6F3800","5A2D00","462300",
+    "FFD601","EBC501","D4B201","BD9F01","A68B01","8F7801","786500","615100","4C4000",
+    "C3AA6E","B49D65","A28D5B","917E52","7F6F48","6D5F3E","5C5034","4A412A","3A3321",
+    "977641","8B6D3C","7E6236","705730","624D2A","554224","47381F","392D19","2D2313",
+    "C0C0C0","B1B1B1","A0A0A0","8E8E8E","7D7D7D","6C6C6C","5A5A5A","494949","393939",
+    "7A7A7A","707070","656565","5A5A5A","4F4F4F","444444","393939","2E2E2E","242424"
+  ];
+  const GUILD_SECONDARY_COLORS = [
+    "FFFFFF","E5E5E5","BFBFBF","999999","737373","4C4C4C",
+    "589A00","4F8A00","427300","355C00","284500","1A2E00",
+    "84DE00","77C700","63A600","4F8500","3C6400","274200",
+    "C2EAFF","AED2E5","91AFBF","748C99","576A73","3A464C",
+    "50C1FB","48ADE1","3C91BC","307497","245771","183A4B",
+    "006FCF","0064BA","00539B","00437C","00325D","00213E",
+    "9844E7","893DCF","7233AD","5B298B","451F68","2D1445",
+    "DEA9FF","C798E5","A67FBF","856599","644C73","42324C",
+    "FF98E3","E589CC","BF72AA","995B88","734566","4C2D44",
+    "F334BF","DA2FAC","B6278F","921F73","6E1756","480F39",
+    "FF2D2D","E52828","BF2222","991B1B","731414","4C0D0D",
+    "FFB579","E5A36D","BF885B","996D49","735237","4C3624",
+    "EC7600","D46A00","B15800","8E4700","6A3500","462300",
+    "FFD601","E5C001","BFA001","998001","736100","4C4000",
+    "C3AA6E","AF9963","927F52","756642","584D32","3A3321",
+    "977641","886A3A","715831","5B4727","44351D","2D2313",
+    "C0C0C0","ACACAC","909090","737373","575757","393939",
+    "7A7A7A","6E6E6E","5B5B5B","494949","373737","242424"
+  ];
+
   function setBtnAttr(btn, name, value) {
     if (btn && typeof btn.setAttribute === "function") {
       btn.setAttribute(name, value);
@@ -1782,6 +1944,8 @@ window.SwfViewer = (() => {
       dlMenu,
       contextMenu,
       metaEl,
+      extraBtn,
+      extraPanel,
     } = elements || {};
     const { onReady, onFallback } = options;
 
@@ -1792,7 +1956,19 @@ window.SwfViewer = (() => {
     let docCloseFn = null;
     let docKeyFn = null;
     let winBlurFn = null;
+    let badgeBlobUrl = null;
     const ac = new AbortController();
+
+    function revokeBadgeUrl() {
+      if (badgeBlobUrl) {
+        try {
+          URL.revokeObjectURL(badgeBlobUrl);
+        } catch {
+          // ignore
+        }
+        badgeBlobUrl = null;
+      }
+    }
 
     function hideMenu() {
       if (contextMenu && contextMenu.menu) {
@@ -1800,6 +1976,12 @@ window.SwfViewer = (() => {
       }
       if (dlMenu) {
         dlMenu.hidden = true;
+      }
+      if (extraPanel) {
+        extraPanel.hidden = true;
+      }
+      if (extraBtn) {
+        setBtnAttr(extraBtn, "aria-expanded", "false");
       }
     }
 
@@ -1855,6 +2037,15 @@ window.SwfViewer = (() => {
       if (dlMenu && typeof dlMenu.replaceChildren === "function") {
         dlMenu.replaceChildren();
       }
+      if (extraBtn) {
+        extraBtn.hidden = true;
+        extraBtn.onclick = null;
+      }
+      if (extraPanel && typeof extraPanel.replaceChildren === "function") {
+        extraPanel.hidden = true;
+        extraPanel.replaceChildren();
+      }
+      revokeBadgeUrl();
     }
 
     if (!canvas || !buildSwfUrl(item)) {
@@ -1873,6 +2064,21 @@ window.SwfViewer = (() => {
         const directions = model.directions;
         let dirIdx = Math.max(0, directions.indexOf(pickInitialDirection(model, item)));
         let showShadow = true;
+        const tagColors = {};
+        const tagFrames = {};
+        let badgeImage = null;
+        let showWiredEmblem = false;
+        let badgeSeq = 0;
+
+        function getSceneOpts() {
+          return {
+            includeShadow: showShadow,
+            tagColors,
+            tagFrames,
+            badgeImage,
+            showWiredEmblem,
+          };
+        }
         let visibleStates = [];
         let animatedStates = new Set();
         let dirBounds = null;
@@ -1896,7 +2102,7 @@ window.SwfViewer = (() => {
 
         function findSelfTransition(stateId) {
           const dir = directions[dirIdx];
-          const opts = { includeShadow: showShadow };
+          const opts = getSceneOpts();
           const isPlayableTrans = (t) => {
             if (!t) return false;
             const sc = model.buildScene(dir, t.id, colorId, item.partcolors, opts);
@@ -1921,7 +2127,7 @@ window.SwfViewer = (() => {
           const pairs = [];
           const seen = new Set();
           const dir = directions[dirIdx];
-          const opts = { includeShadow: showShadow };
+          const opts = getSceneOpts();
           const list = Array.isArray(model.transitions)
             ? model.transitions.slice().sort((a, b) => a.to - b.to || a.id - b.id)
             : [];
@@ -1968,7 +2174,7 @@ window.SwfViewer = (() => {
 
         function computeDirBounds() {
           const dir = directions[dirIdx];
-          const opts = { includeShadow: showShadow };
+          const opts = getSceneOpts();
           animatedStates = new Set();
           let minX = Infinity;
           let minY = Infinity;
@@ -1999,7 +2205,7 @@ window.SwfViewer = (() => {
 
         function refreshVisibleStates(preferredState) {
           const dir = directions[dirIdx];
-          const opts = { includeShadow: showShadow };
+          const opts = getSceneOpts();
           const list =
             typeof model.getVisibleStates === "function"
               ? model.getVisibleStates(dir, colorId, item.partcolors, opts)
@@ -2318,9 +2524,7 @@ window.SwfViewer = (() => {
         function rebuildScene(autoPlayIfAnimated) {
           const dir = directions[dirIdx];
           const stateId = activeTransition ? activeTransition.id : visibleStates[stateIdx];
-          const next = model.buildScene(dir, stateId, colorId, item.partcolors, {
-            includeShadow: showShadow,
-          });
+          const next = model.buildScene(dir, stateId, colorId, item.partcolors, getSceneOpts());
           if (!next) return false;
           scene = next;
           frame = 0;
@@ -2352,9 +2556,7 @@ window.SwfViewer = (() => {
                 ? model.findTransition(fromState, toState)
                 : null;
           if (trans) {
-            const transScene = model.buildScene(dir, trans.id, colorId, item.partcolors, {
-              includeShadow: showShadow,
-            });
+            const transScene = model.buildScene(dir, trans.id, colorId, item.partcolors, getSceneOpts());
             if (transScene && transScene.hasAnimation) {
               activeTransition = { id: trans.id, from: fromState, to: toState };
               scene = transScene;
@@ -2420,7 +2622,7 @@ window.SwfViewer = (() => {
           }
           dlMenu.replaceChildren();
           const dir = directions[dirIdx];
-          const opts = { includeShadow: showShadow };
+          const opts = getSceneOpts();
           const curAnimated = Boolean(playing && scene && scene.hasAnimation);
 
           const addOpt = (text, fn) => {
@@ -2508,6 +2710,308 @@ window.SwfViewer = (() => {
         if (!initialized) {
           if (!destroyed && typeof onFallback === "function") onFallback();
           return;
+        }
+
+        // Özel katman kontrolleri (COLOR1 / COLOR2 / BADGE / wired_emblem)
+        const sTags = model.specialTags || {};
+        if (extraBtn && extraPanel && sTags.any && typeof extraPanel.replaceChildren === "function") {
+          extraPanel.replaceChildren();
+          extraBtn.hidden = false;
+          setBtnAttr(extraBtn, "aria-expanded", "false");
+          extraBtn.onclick = (e) => {
+            e.stopPropagation();
+            const open = extraPanel.hidden;
+            if (dlMenu) dlMenu.hidden = true;
+            if (contextMenu && contextMenu.menu) contextMenu.menu.hidden = true;
+            extraPanel.hidden = !open;
+            setBtnAttr(extraBtn, "aria-expanded", String(open));
+          };
+          extraPanel.onclick = (e) => e.stopPropagation();
+
+          const applyExtraChange = () => {
+            dirBounds = computeDirBounds();
+            rebuildScene(false);
+          };
+
+          if (sTags.color1 || sTags.color2) {
+            const sec = document.createElement("div");
+            sec.className = "ep-sec";
+            const head = document.createElement("div");
+            head.className = "ep-head";
+            const tabs = document.createElement("div");
+            tabs.className = "ep-tabs";
+            const resetBtn = document.createElement("button");
+            resetBtn.type = "button";
+            resetBtn.className = "ep-link";
+            resetBtn.textContent = "Sıfırla";
+            const grid = document.createElement("div");
+            grid.className = "ep-palette";
+
+            let activeTag = sTags.color1 ? "COLOR1" : "COLOR2";
+            const tabBtns = [];
+
+            const renderPalette = () => {
+              const colors = activeTag === "COLOR1" ? GUILD_PRIMARY_COLORS : GUILD_SECONDARY_COLORS;
+              const cols = activeTag === "COLOR1" ? 9 : 6;
+              grid.style.gridTemplateColumns = `repeat(${cols},16px)`;
+              grid.replaceChildren();
+              for (const b of tabBtns) {
+                setBtnAttr(b.el, "aria-pressed", String(b.tag === activeTag));
+              }
+              const cur = (tagColors[activeTag] || "").toUpperCase();
+              for (let i = 0; i < colors.length; i++) {
+                const hex = colors[i];
+                const sw = document.createElement("button");
+                sw.type = "button";
+                sw.className = "ep-sw";
+                sw.style.background = `#${hex}`;
+                sw.title = `#${hex}`;
+                setBtnAttr(sw, "aria-label", `#${hex}`);
+                if (cur === hex) setBtnAttr(sw, "aria-pressed", "true");
+                sw.onclick = () => {
+                  tagColors[activeTag] = hex;
+                  renderPalette();
+                  applyExtraChange();
+                };
+                grid.append(sw);
+              }
+            };
+
+            const addTab = (tag, label) => {
+              const b = document.createElement("button");
+              b.type = "button";
+              b.textContent = label;
+              b.onclick = () => {
+                activeTag = tag;
+                renderPalette();
+              };
+              tabBtns.push({ tag, el: b });
+              tabs.append(b);
+            };
+            if (sTags.color1) addTab("COLOR1", "Ana Renk");
+            if (sTags.color2) addTab("COLOR2", "İkincil Renk");
+
+            resetBtn.onclick = () => {
+              delete tagColors.COLOR1;
+              delete tagColors.COLOR2;
+              renderPalette();
+              applyExtraChange();
+            };
+
+            head.append(tabs, resetBtn);
+            sec.append(head, grid);
+            extraPanel.append(sec);
+            renderPalette();
+          }
+
+          if (sTags.badge) {
+            const sec = document.createElement("div");
+            sec.className = "ep-sec";
+            const lbl = document.createElement("label");
+            lbl.className = "ep-title";
+            lbl.textContent = "Rozet kodu";
+            const row = document.createElement("div");
+            row.className = "ep-row";
+            const inp = document.createElement("input");
+            inp.type = "text";
+            inp.placeholder = "Örn. ADM, HC1";
+            inp.autocomplete = "off";
+            const goBtn = document.createElement("button");
+            goBtn.type = "button";
+            goBtn.textContent = "Ekle";
+            const clrBtn = document.createElement("button");
+            clrBtn.type = "button";
+            clrBtn.className = "ep-clr";
+            clrBtn.textContent = "×";
+            clrBtn.title = "Rozeti temizle";
+            const msg = document.createElement("small");
+            msg.className = "ep-msg";
+
+            const loadBadge = async () => {
+              const rawCode = inp.value.trim().replace(/[^a-zA-Z0-9_-]/g, "");
+              if (!rawCode) {
+                revokeBadgeUrl();
+                badgeImage = null;
+                msg.textContent = "";
+                applyExtraChange();
+                return;
+              }
+              const seq = ++badgeSeq;
+              msg.textContent = "Yükleniyor…";
+              goBtn.disabled = true;
+              try {
+                let blob = null;
+                const upperCode = rawCode.toUpperCase();
+                const candidates = upperCode !== rawCode ? [rawCode, upperCode] : [rawCode];
+                for (const code of candidates) {
+                  for (const ext of [".gif", ".png"]) {
+                    const target = `https://images.habbo.com/c_images/album1584/${encodeURIComponent(code)}${ext}`;
+                    const res = await fetch(target, { mode: "cors", signal: ac.signal });
+                    if (res.ok) {
+                      const b = await res.blob();
+                      if (b && b.size > 0 && /^image\//.test(b.type || "image/")) {
+                        blob = b;
+                        break;
+                      }
+                    }
+                  }
+                  if (blob) break;
+                }
+                if (destroyed || seq !== badgeSeq) return;
+                if (!blob) {
+                  msg.textContent = "Rozet bulunamadı.";
+                  return;
+                }
+                const nextUrl = URL.createObjectURL(blob);
+                const img = new Image();
+                await new Promise((resolve, reject) => {
+                  img.onload = resolve;
+                  img.onerror = reject;
+                  img.src = nextUrl;
+                });
+                if (destroyed || seq !== badgeSeq) {
+                  URL.revokeObjectURL(nextUrl);
+                  return;
+                }
+                revokeBadgeUrl();
+                badgeBlobUrl = nextUrl;
+                badgeImage = img;
+                msg.textContent = `${rawCode} uygulandı.`;
+                applyExtraChange();
+              } catch {
+                if (!destroyed && seq === badgeSeq) msg.textContent = "Rozet yüklenemedi.";
+              } finally {
+                if (!destroyed && seq === badgeSeq) goBtn.disabled = false;
+              }
+            };
+
+            goBtn.onclick = loadBadge;
+            inp.onkeydown = (e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                loadBadge();
+              }
+            };
+            clrBtn.onclick = () => {
+              inp.value = "";
+              ++badgeSeq;
+              revokeBadgeUrl();
+              badgeImage = null;
+              msg.textContent = "";
+              applyExtraChange();
+            };
+
+            row.append(inp, goBtn, clrBtn);
+            sec.append(lbl, row, msg);
+            extraPanel.append(sec);
+          }
+
+          if (sTags.wiredEmblem) {
+            const sec = document.createElement("div");
+            sec.className = "ep-sec";
+            const tBtn = document.createElement("button");
+            tBtn.type = "button";
+            tBtn.className = "ep-toggle";
+            const syncEmblem = () => {
+              tBtn.textContent = showWiredEmblem
+                ? 'Wired "W" amblemi: Açık'
+                : 'Wired "W" amblemi: Gizli';
+              setBtnAttr(tBtn, "aria-pressed", String(showWiredEmblem));
+            };
+            tBtn.onclick = () => {
+              showWiredEmblem = !showWiredEmblem;
+              syncEmblem();
+              applyExtraChange();
+            };
+            syncEmblem();
+            sec.append(tBtn);
+            extraPanel.append(sec);
+          }
+
+          const addDigitSection = (tags, title, labels, colonBeforeTag) => {
+            if (!Array.isArray(tags) || !tags.length) return;
+            const sec = document.createElement("div");
+            sec.className = "ep-sec";
+            const head = document.createElement("div");
+            head.className = "ep-head";
+            const lbl = document.createElement("span");
+            lbl.className = "ep-title";
+            lbl.textContent = title;
+            const resetBtn = document.createElement("button");
+            resetBtn.type = "button";
+            resetBtn.className = "ep-link";
+            resetBtn.textContent = "Sıfırla";
+            const row = document.createElement("div");
+            row.className = "ep-digits";
+            const selects = [];
+            const hasMin = tags.some(
+              (t) => t === "ten_minutes_sprite" || t === "minutes_sprite"
+            );
+            const hasSec = tags.some(
+              (t) => t === "ten_seconds_sprite" || t === "seconds_sprite"
+            );
+
+            for (let i = 0; i < tags.length; i++) {
+              const tag = tags[i];
+              if (colonBeforeTag && tag === colonBeforeTag && hasMin && hasSec) {
+                const colon = document.createElement("span");
+                colon.className = "ep-colon";
+                colon.textContent = ":";
+                colon.setAttribute?.("aria-hidden", "true");
+                row.append(colon);
+              }
+              const sel = document.createElement("select");
+              sel.className = "ep-digit";
+              const tagLabel = labels[tag] || tag;
+              sel.title = tagLabel;
+              setBtnAttr(sel, "aria-label", tagLabel);
+              for (let d = 0; d <= 9; d++) {
+                const opt = document.createElement("option");
+                opt.value = String(d);
+                opt.textContent = String(d);
+                sel.append(opt);
+              }
+              sel.value = tagFrames[tag] != null ? String(tagFrames[tag]) : "0";
+              sel.onchange = () => {
+                tagFrames[tag] = Number(sel.value);
+                applyExtraChange();
+              };
+              selects.push({ tag, sel });
+              row.append(sel);
+            }
+
+            resetBtn.onclick = () => {
+              for (const item of selects) {
+                delete tagFrames[item.tag];
+                item.sel.value = "0";
+              }
+              applyExtraChange();
+            };
+
+            head.append(lbl, resetBtn);
+            sec.append(head, row);
+            extraPanel.append(sec);
+          };
+
+          addDigitSection(sTags.scoreTags, "Sayı (0–9)", {
+            hundreds_sprite: "Yüzler",
+            tens_sprite: "Onlar",
+            ones_sprite: "Birler",
+          });
+          addDigitSection(
+            sTags.timerTags,
+            "Süre (dk:sn)",
+            {
+              ten_minutes_sprite: "Dakika (onlar)",
+              minutes_sprite: "Dakika (birler)",
+              ten_seconds_sprite: "Saniye (onlar)",
+              seconds_sprite: "Saniye (birler)",
+            },
+            "ten_seconds_sprite"
+          );
+        } else {
+          if (extraBtn) extraBtn.hidden = true;
+          if (extraPanel) extraPanel.hidden = true;
         }
 
         if (typeof onReady === "function") onReady();
@@ -2768,6 +3272,12 @@ window.SwfViewer = (() => {
           if (dlMenu && !dlMenu.hidden) {
             if (!dlMenu.contains?.(e.target) && e.target !== downloadBtn && !downloadBtn?.contains?.(e.target)) {
               dlMenu.hidden = true;
+            }
+          }
+          if (extraPanel && !extraPanel.hidden) {
+            if (!extraPanel.contains?.(e.target) && e.target !== extraBtn && !extraBtn?.contains?.(e.target)) {
+              extraPanel.hidden = true;
+              if (extraBtn) setBtnAttr(extraBtn, "aria-expanded", "false");
             }
           }
         };

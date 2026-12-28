@@ -7,8 +7,12 @@ and caches compact state/transition/animation metadata in
 
 Entry format::
 
-    "base_classname:revision": [main_states, transition_states, anim_bits]
+    "base_classname:revision": [
+        main_states, trans_states, anim_bits,
+        directions, visual_bits, layer_count, max_frames, tags, swf_kb
+    ]
     # anim_bits: 0=static, 1=main/idle animated, 2=transition-only animated, 3=both
+    # visual_bits: 1=shadow, 2=glow(ADD), 4=alpha(<255), 8=colorLayer
     # or null when the SWF returns 404/403 or has no valid visualization XML.
 
 Transient errors (429 / 5xx / network timeouts) are NOT written to the cache
@@ -46,6 +50,11 @@ MAX_INFLATED_BYTES = 64 * 1024 * 1024
 MAX_BINARY_BYTES = 8 * 1024 * 1024
 REQUEST_TIMEOUT = 15
 CHECKPOINT_EVERY = 500
+ENTRY_LEN = 9
+VIS_SHADOW = 1
+VIS_GLOW = 2
+VIS_ALPHA = 4
+VIS_COLOR = 8
 # Exact legacy revisions only. Later revisions must still be discovered.
 SKIP_REVISIONS = frozenset({
     "BattleShip:0", "Chess:0", "Poker:0", "TicTacToe:0",
@@ -124,10 +133,11 @@ def _extract_binary_tags(body: bytes) -> list[bytes]:
 
 
 def parse_swf_states(raw_bytes: bytes) -> list | None:
-    """Extract ``[main_states, transition_states, animated_int]`` from SWF bytes.
+    """Extract compact 9-field SWF metadata list from SWF bytes.
 
-    Returns ``None`` if the data is not a valid CWS/FWS SWF or lacks a valid
-    ``<visualization>`` definition.
+    Returns ``[main_states, trans_states, anim_bits, directions, visual_bits,
+    layer_count, max_frames, tags, swf_kb]`` or ``None`` if the data is not a
+    valid CWS/FWS SWF or lacks a valid ``<visualization>`` definition.
     """
     if not raw_bytes or len(raw_bytes) < 8 or len(raw_bytes) > MAX_SWF_BYTES:
         return None
@@ -166,6 +176,8 @@ def parse_swf_states(raw_bytes: bytes) -> list | None:
     vis_elements: list[tuple[int, ET.Element]] = []
     # Maps (size, letter) -> set of frame ids present in asset definitions.
     asset_frames: dict[tuple[int, str], set[int]] = {}
+    asset_dirs: dict[int, set[int]] = {}
+    shadow_sizes: set[int] = set()
     asset_sizes: set[int] = set()
 
     for doc in xml_docs:
@@ -183,8 +195,13 @@ def parse_swf_states(raw_bytes: bytes) -> list | None:
                 if match:
                     a_size = int(match.group(1))
                     letter = match.group(2).lower()
+                    a_dir = int(match.group(3))
                     frame_id = int(match.group(4))
                     asset_sizes.add(a_size)
+                    if letter == "sd":
+                        shadow_sizes.add(a_size)
+                    elif 0 <= a_dir <= 7:
+                        asset_dirs.setdefault(a_size, set()).add(a_dir)
                     asset_frames.setdefault((a_size, letter), set()).add(frame_id)
 
     if not vis_elements:
@@ -237,7 +254,68 @@ def parse_swf_states(raw_bytes: bytes) -> list | None:
     main_anim = 1 if any(aid in anim_by_id and _anim_has_multi_frame(anim_by_id[aid]) for aid in main_ids) else 0
     trans_anim = 2 if any(aid in anim_by_id and _anim_has_multi_frame(anim_by_id[aid]) for aid in trans_ids) else 0
 
-    return [sorted(main_ids), sorted(trans_ids), main_anim | trans_anim]
+    # Directions: prefer <directions><direction id="..."/>, fall back to asset dirs.
+    dir_ids: set[int] = set()
+    dir_els: list[ET.Element] = []
+    for container in _direct_children(chosen_vis, "directions"):
+        for d_el in _direct_children(container, "direction"):
+            dir_els.append(d_el)
+            d_id = _parse_int(d_el.attrib.get("id"))
+            if d_id is not None and 0 <= d_id <= 7:
+                dir_ids.add(d_id)
+    directions = sorted(dir_ids) if dir_ids else sorted(asset_dirs.get(chosen_size, set()))
+
+    # Visual flags & custom tags from base layers and direction layer overrides.
+    visual_bits = VIS_SHADOW if chosen_size in shadow_sizes else 0
+    tags: set[str] = set()
+    inspect_layers: list[ET.Element] = list(base_layers)
+    for d_el in dir_els:
+        inspect_layers.extend(_direct_children(d_el, "layer"))
+    for l_el in inspect_layers:
+        ink = (l_el.attrib.get("ink") or "").strip().upper()
+        if ink in ("ADD", "33"):
+            visual_bits |= VIS_GLOW
+        alpha = _parse_int(l_el.attrib.get("alpha"))
+        tag_val = (l_el.attrib.get("tag") or "").strip()
+        if alpha is not None and 0 <= alpha < 255 and tag_val.lower() != "shadow":
+            visual_bits |= VIS_ALPHA
+        if tag_val:
+            tags.add(tag_val)
+
+    # Color layers under <colors><color><colorLayer>.
+    has_color = False
+    for c_container in _direct_children(chosen_vis, "colors"):
+        for c_el in _direct_children(c_container, "color"):
+            if _direct_children(c_el, "colorLayer"):
+                has_color = True
+                break
+        if has_color:
+            break
+    if has_color:
+        visual_bits |= VIS_COLOR
+
+    # Longest frameSequence length across all animations (min 1).
+    max_frames = 1
+    for anim_el in anim_by_id.values():
+        for anim_layer in _direct_children(anim_el, "animationLayer"):
+            for seq in _direct_children(anim_layer, "frameSequence"):
+                cnt = len(_direct_children(seq, "frame"))
+                if cnt > max_frames:
+                    max_frames = cnt
+
+    swf_kb = max(1, round(len(raw_bytes) / 1024))
+
+    return [
+        sorted(main_ids),
+        sorted(trans_ids),
+        main_anim | trans_anim,
+        directions,
+        visual_bits,
+        layer_count,
+        max_frames,
+        sorted(tags),
+        swf_kb,
+    ]
 
 
 def _anim_has_multi_frame(anim_el: ET.Element) -> bool:
@@ -450,7 +528,10 @@ def main(argv: list[str] | None = None) -> int:
         pruned = len(stale)
 
     eligible = [k for k in active_keys if k not in SKIP_REVISIONS]
-    missing = [k for k in eligible if k not in cache]
+    missing = [
+        k for k in eligible
+        if k not in cache or (isinstance(cache[k], list) and len(cache[k]) < ENTRY_LEN)
+    ]
     if args.retry_errors:
         missing.extend(k for k in eligible if k in cache and cache[k] is None)
     if args.limit > 0:

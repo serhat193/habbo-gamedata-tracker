@@ -69,7 +69,9 @@ class SwfStatesTests(unittest.TestCase):
         </visualizationData>
         """
         swf = make_swf([assets, vis], compressed=True)
-        self.assertEqual(build_swf_states.parse_swf_states(swf), [[0, 1], [100, 101], 3])
+        parsed = build_swf_states.parse_swf_states(swf)
+        self.assertEqual(parsed[:8], [[0, 1], [100, 101], 3, [2], 0, 2, 2, []])
+        self.assertGreaterEqual(parsed[8], 1)
 
     def test_transition_only_animation_distinguishes_idle(self):
         assets = b"""
@@ -99,7 +101,7 @@ class SwfStatesTests(unittest.TestCase):
         """
         swf = make_swf([assets, vis])
         parsed = build_swf_states.parse_swf_states(swf)
-        self.assertEqual(parsed, [[0, 1], [100], 2])
+        self.assertEqual(parsed[:8], [[0, 1], [100], 2, [2], 0, 1, 2, []])
 
         out = build_archive.compact(
             {"room:1": {"id": 1, "classname": "box", "revision": 50}},
@@ -125,7 +127,7 @@ class SwfStatesTests(unittest.TestCase):
         </visualizationData>
         """
         swf = make_swf([assets, vis], compressed=False)
-        self.assertEqual(build_swf_states.parse_swf_states(swf), [[0], [], 0])
+        self.assertEqual(build_swf_states.parse_swf_states(swf)[:8], [[0], [], 0, [2], 0, 1, 1, []])
 
     def test_empty_state_zero_excluded_when_other_states_exist(self):
         assets = b"""
@@ -155,7 +157,7 @@ class SwfStatesTests(unittest.TestCase):
         </visualizationData>
         """
         swf = make_swf([assets, vis])
-        self.assertEqual(build_swf_states.parse_swf_states(swf), [[1, 2], [], 0])
+        self.assertEqual(build_swf_states.parse_swf_states(swf)[:8], [[1, 2], [], 0, [2], 0, 2, 1, []])
 
     def test_manifest_xml_is_ignored(self):
         manifest = b"""
@@ -167,7 +169,7 @@ class SwfStatesTests(unittest.TestCase):
         assets = b'<assets><asset name="box_64_a_2_0" x="0" y="0"/></assets>'
         vis = b'<visualizationData><graphics><visualization size="64" layerCount="1"/></graphics></visualizationData>'
         swf = make_swf([manifest, assets, vis])
-        self.assertEqual(build_swf_states.parse_swf_states(swf), [[0], [], 0])
+        self.assertEqual(build_swf_states.parse_swf_states(swf)[:8], [[0], [], 0, [2], 0, 1, 1, []])
 
     def test_negative_state_ids_are_preserved(self):
         assets = b'<assets><asset name="score_64_a_2_0" x="0" y="0"/></assets>'
@@ -185,7 +187,7 @@ class SwfStatesTests(unittest.TestCase):
         </visualizationData>
         """
         swf = make_swf([assets, vis])
-        self.assertEqual(build_swf_states.parse_swf_states(swf), [[-1, 0, 1], [], 0])
+        self.assertEqual(build_swf_states.parse_swf_states(swf)[:8], [[-1, 0, 1], [], 0, [2], 0, 1, 1, []])
 
     def test_corrupt_and_non_swf_return_none(self):
         self.assertIsNone(build_swf_states.parse_swf_states(b""))
@@ -219,7 +221,7 @@ class SwfStatesTests(unittest.TestCase):
             },
         }
         swf_states = {
-            "lamp:100": [[0, 1, 2], [100, 101], 3],
+            "lamp:100": [[0, 1, 2], [100, 101], 3, [0, 2, 4], 15, 4, 12, ["BADGE", "COLOR1"], 42],
             "missing_furni:200": None,
             "trans_only:300": [[0, 1], [100], 2],
         }
@@ -232,6 +234,16 @@ class SwfStatesTests(unittest.TestCase):
         self.assertEqual(r1[4 + cols.index("statecount")], 3)
         self.assertEqual(r1[4 + cols.index("maxstate")], 101)
         self.assertEqual(r1[4 + cols.index("states")], "0,1,2,100,101")
+        self.assertEqual(r1[4 + cols.index("dircount")], 3)
+        self.assertEqual(r1[4 + cols.index("dirs")], "0,2,4")
+        self.assertEqual(r1[4 + cols.index("layercount")], 4)
+        self.assertEqual(r1[4 + cols.index("maxframes")], 12)
+        self.assertEqual(r1[4 + cols.index("tags")], "BADGE,COLOR1")
+        self.assertEqual(r1[4 + cols.index("swfkb")], 42)
+        for flag_name in ("hasshadow", "hasglow", "hasalpha", "hascolor"):
+            bit = 1 << flags.index(flag_name)
+            self.assertTrue(r1[2] & bit)
+            self.assertTrue(r1[1] & bit)
         ht_bit = 1 << flags.index("hastransition")
         an_bit = 1 << flags.index("animated")
         idle_bit = 1 << flags.index("idleanimated")
@@ -277,16 +289,70 @@ class SwfStatesTests(unittest.TestCase):
                 build_swf_states.main(["--output", str(path), "--retry-errors", "--limit", "80"])
                 self.assertCountEqual([call.args[0] for call in fetch.call_args_list], ["Chess:1", "other:0"])
 
+    def test_rich_metadata_extraction(self):
+        assets = b"""
+        <assets>
+          <asset name="glow_64_sd_0_0" x="0" y="0"/>
+          <asset name="glow_64_a_0_0" x="0" y="0"/>
+          <asset name="glow_64_a_4_0" x="0" y="0"/>
+          <asset name="glow_64_b_0_0" x="0" y="0"/>
+          <asset name="glow_64_c_0_0" x="0" y="0"/>
+        </assets>
+        """
+        vis = b"""
+        <visualizationData type="glow">
+          <graphics>
+            <visualization size="64" layerCount="3" angle="45">
+              <layers>
+                <layer id="0" tag="BADGE"/>
+                <layer id="1" ink="ADD" alpha="180"/>
+                <layer id="2" tag="THUMBNAIL"/>
+              </layers>
+              <directions>
+                <direction id="0"/>
+                <direction id="2"/>
+                <direction id="4"><layer id="1" tag="GLOWDIR"/></direction>
+              </directions>
+              <colors>
+                <color id="1"><colorLayer id="0" color="FF0000"/></color>
+              </colors>
+              <animations>
+                <animation id="0">
+                  <animationLayer id="1">
+                    <frameSequence><frame id="0"/><frame id="1"/><frame id="2"/><frame id="3"/></frameSequence>
+                  </animationLayer>
+                </animation>
+              </animations>
+            </visualization>
+          </graphics>
+        </visualizationData>
+        """
+        swf = make_swf([assets, vis])
+        parsed = build_swf_states.parse_swf_states(swf)
+        self.assertEqual(len(parsed), build_swf_states.ENTRY_LEN)
+        expected_vis = (
+            build_swf_states.VIS_SHADOW
+            | build_swf_states.VIS_GLOW
+            | build_swf_states.VIS_ALPHA
+            | build_swf_states.VIS_COLOR
+        )
+        self.assertEqual(
+            parsed[:8],
+            [[0], [], 1, [0, 2, 4], expected_vis, 3, 4, ["BADGE", "GLOWDIR", "THUMBNAIL"]],
+        )
+        self.assertGreaterEqual(parsed[8], 1)
+
     def test_retry_prioritizes_new_keys_and_preserves_cached_revisions(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "states.json"
-            saved = {"a:1": None, "b:1": [[0], [], 0]}
+            full_b = [[0], [], 0, [2], 0, 1, 1, [], 1]
+            saved = {"a:1": None, "b:1": full_b}
             out.write_text(json.dumps(saved))
             args = ["--output", str(out), "--limit", "1", "--retry-errors"]
             with (
                 mock.patch.object(build_swf_states, "collect_active_keys", return_value=["a:1", "b:2"]),
                 mock.patch.object(build_swf_states, "fetch_and_parse",
-                                  side_effect=lambda key, delay: (key, "ok", [[0], [], 0])) as fetch,
+                                  side_effect=lambda key, delay: (key, "ok", [[0], [], 0, [2], 0, 1, 1, [], 1])) as fetch,
             ):
                 build_swf_states.main(args)
                 self.assertEqual(fetch.call_args.args[0], "b:2")
@@ -309,20 +375,22 @@ class SwfStatesTests(unittest.TestCase):
             furni_path = hotel_dir / "furnidata.json"
             out_path = state_dir / "furnistatedata.json"
 
+            full_a = [[0], [], 0, [2], 0, 1, 1, [], 1]
+            full_b = [[0, 1], [], 1, [0, 2], 1, 2, 3, [], 5]
             furni_path.write_text(json.dumps({
                 "room:1": {"classname": "a", "revision": 1},
                 "room:2": {"classname": "b", "revision": 1},
             }), encoding="utf-8")
             out_path.write_text(json.dumps({
-                "a:1": [[0], [], 0],
-                "b:1": [[0, 1], [], 1],
+                "a:1": full_a,
+                "b:1": full_b,
             }), encoding="utf-8")
 
             called = []
 
             def fake_fetch(key, delay=0.0):
                 called.append(key)
-                return (key, "ok", [[0], [], 0])
+                return (key, "ok", [[0], [], 0, [2], 0, 1, 1, [], 1])
 
             with (
                 mock.patch.object(build_swf_states, "INDEX_PATH", index_path),
@@ -346,7 +414,15 @@ class SwfStatesTests(unittest.TestCase):
 
                 saved = json.loads(out_path.read_text(encoding="utf-8"))
                 self.assertEqual(set(saved.keys()), {"a:2", "b:1", "c:1"})
-                self.assertEqual(saved["b:1"], [[0, 1], [], 1])
+                self.assertEqual(saved["b:1"], full_b)
+
+                # 3) Legacy 3-element entry triggers a one-time upgrade scan.
+                saved["b:1"] = [[0, 1], [], 1]
+                out_path.write_text(json.dumps(saved), encoding="utf-8")
+                called.clear()
+                rc3 = build_swf_states.main(["--output", str(out_path)])
+                self.assertEqual(rc3, 0)
+                self.assertEqual(called, ["b:1"])
 
 
 if __name__ == "__main__":

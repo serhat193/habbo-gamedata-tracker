@@ -16,16 +16,19 @@ const PROP_GROUPS=[
   ["Kullanım",{cansiton:"Oturulabilir",canlayon:"Yatılabilir",canstandon:"Üzerinde durulabilir",canputstuffon:"Üzerine eşya konabilir",tradeable:"Takas edilebilir",recyclable:"Geri dönüştürülebilir",canrelink:"Yeniden bağlanabilir"}],
   ["Satış ve kiralama",{buyout:"Satın alınabilir",offerid:"Teklif ID",bc:"BC",bcofferid:"BC ID",rentbuyout:"Kiralanabilir",rentofferid:"Kira ID"}],
   ["Boyut ve görünüm",{footprint:"Boyut",height:"Yükseklik",defaultdir:"Varsayılan yön",partcolors:"Parça renkleri"}],
+  ["SWF ve katmanlar",{dircount:"Yön sayısı",dirs:"Yön ID'leri",layercount:"Katman sayısı",maxframes:"Maks. kare sayısı",hasshadow:"Gölge katmanı",hasglow:"Işık katmanı",hasalpha:"Yarı saydam katman",hascolor:"Renklendirilebilir katman",tags:"Katman etiketleri",swfkb:"SWF boyutu"}],
   ["Teknik bilgiler",{specialtype:"Özel tür",environment:"Ortam",customparams:"Özel parametreler",adurl:"Reklam bağlantısı",excludeddynamic:"Dinamik Dışı"}]
 ];
 const CATEGORIES={bed:"Yatak",chair:"Sandalye",credit:"Kredi",divider:"Bölme",floor:"Zemin",floor_pattern:"Zemin deseni",food:"Yiyecek",games:"Oyunlar",gate:"Kapı",landscape:"Manzara",leaderboards:"Sıralama tabloları",lighting:"Aydınlatma",music:"Müzik",other:"Diğer",pets:"Evcil hayvanlar",present:"Hediye",rug:"Halı",shelf:"Raf",sound_fx:"Ses efektleri",table:"Masa",teleport:"Işınlayıcı",tent:"Çadır",trophy:"Kupa",vending_machine:"Otomat",wall_decoration:"Duvar dekorasyonu",wallpaper:"Duvar kâğıdı",window:"Pencere",wired:"Düzenek",wired_effect:"Düzenek efekti",wired_condition:"Düzenek koşulu",wired_trigger:"Düzenek tetikleyicisi"};
 const SPECIAL_TYPES={"1":"Diğer","2":"Duvar Kağıdı","3":"Zemin Deseni","4":"Manzara","5":"Yapışkan Kağıt","6":"Poster","7":"Trax Paketi","8":"Kaset","9":"Hediye Kutusu","10":"Mobi-Matik Kutusu","11":"Kupa","12":"Kredi Mobisi","13":"At Yele Boyası","14":"Yele Stili","15":"At Vücut Boyası","16":"Eyer","17":"Grup Mobisi","18":"Snowstorm","19":"Canavar Bitki Tohumu","20":"Bitki Canlandırma İksiri","21":"Bitki Tozlaştırma İksiri","22":"Bitki Gübresi","23":"Kıyafet","24":"Mobi Sandığı","25":"Kredi Sandığı"};
 
 function formatProp(key,v){
-  if(v==null||v==="")return "—";
+  if(v==null||v===""||v==="∅")return "—";
   if(typeof v==="boolean")return v?"Evet":"Hayır";
   if(key==="category"&&Object.hasOwn(CATEGORIES,v))return CATEGORIES[v];
   if(key==="specialtype"){const s=String(v);return Object.hasOwn(SPECIAL_TYPES,s)?SPECIAL_TYPES[s]:s;}
+  if(key==="swfkb")return v+" KB";
+  if(key==="dirs"||key==="tags")return String(v).split(",").join(", ");
   if(key==="partcolors"&&Array.isArray(v.color))return v.color.join(", ")||"—";
   return typeof v==="object"?JSON.stringify(v):String(v);
 }
@@ -81,7 +84,7 @@ window.updateProps=(item,current)=>{
   }
   if(extraDl){
     extraDl.replaceChildren();
-    const skip=new Set(["key","type","colors","mask","known","tokens","parts","kind","crafting","stateList","area","size","query","nameNorm","codeNorm","statecount","maxstate","states","hastransition","animated","idleanimated"]);
+    const skip=new Set(["key","type","colors","mask","known","tokens","parts","kind","crafting","stateList","dirList","tagList","area","size","query","nameNorm","codeNorm","statecount","maxstate","states","hastransition","animated","idleanimated"]);
     for(const [key,val] of Object.entries(normalized)){
       if(knownPropKeys.has(key)||skip.has(key))continue;
       const row=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
@@ -177,6 +180,8 @@ window.showItem=(item,h,current)=>{
   if(swfTransBadge)swfTransBadge.hidden=true;
   if(swfDlMenu)swfDlMenu.hidden=true;
   if(swfMenu)swfMenu.hidden=true;
+  if($("swfExtraBtn"))$("swfExtraBtn").hidden=true;
+  if($("swfExtraPanel"))$("swfExtraPanel").hidden=true;
   if(swfZoom)swfZoom.hidden=false;
   if(swfControls)swfControls.hidden=false;
   setControlsDisabled(true);
@@ -191,6 +196,8 @@ window.showItem=(item,h,current)=>{
     if(swfDlMenu)swfDlMenu.hidden=true;
     if(swfMeta)swfMeta.hidden=true;
     if(swfMenu)swfMenu.hidden=true;
+    if($("swfExtraBtn"))$("swfExtraBtn").hidden=true;
+    if($("swfExtraPanel"))$("swfExtraPanel").hidden=true;
     setControlsDisabled(true);
     stage.classList.add("iso-fallback");
     picture.hidden=false;
@@ -227,6 +234,8 @@ window.showItem=(item,h,current)=>{
         dlMenu:swfDlMenu,
         contextMenu:{menu:swfMenu,copyItem:$("swfMenuCopy"),downloadItem:$("swfMenuDownload")},
         metaEl:swfMeta,
+        extraBtn:$("swfExtraBtn"),
+        extraPanel:$("swfExtraPanel"),
         controlsBar:swfControls
       },
       item,

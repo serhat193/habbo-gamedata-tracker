@@ -7,12 +7,14 @@ const fields={
 'Genel bilgiler':{type:'Tür',category:'Kategori',furniline:'Koleksiyon',environment:'Ortam',specialtype:'Özel tür',id:'Mobi ID',revision:'Revizyon',rare:'Nadire'},
 'Kullanım':{cansiton:'Oturulabilir',canlayon:'Yatılabilir',canstandon:'Üzerinde durulabilir',canputstuffon:'Üzerine eşya konabilir',tradeable:'Takas edilebilir',recyclable:'Geri dönüştürülebilir',canrelink:'Yeniden bağlanabilir'},
 'Satış ve kiralama':{buyout:'Satın alınabilir',offerid:'Teklif ID',bc:'BC',bcofferid:'BC ID',rentbuyout:'Kiralanabilir',rentofferid:'Kira ID'},
-'Boyut ve görünüm':{size:'Boyut',xdim:'En',ydim:'Boy',area:'Alan',height:'Yükseklik',defaultdir:'Varsayılan yön',colors:'Parça renk sayısı'},
-'Durumlar ve animasyon':{statecount:'Durum sayısı',maxstate:'En yüksek state ID',states:'State ID',hastransition:'Geçiş animasyonu',animated:'Animasyonlu',idleanimated:'Sabit animasyonlu'},
-'Teknik bilgiler':{kind:'Parametre biçimi',parts:'Parametre sayısı',customparams:'Parametre içeriği',crafting:'Üretim masası',excludeddynamic:'Dinamik dışı'}}
+'Boyut ve görünüm':{size:'Boyut',xdim:'En',ydim:'Boy',area:'Alan',height:'Yükseklik',defaultdir:'Varsayılan yön',dircount:'Yön sayısı',dirs:'Yön ID',colors:'Parça renk sayısı'},
+'Durumlar ve animasyon':{statecount:'Durum sayısı',maxstate:'En yüksek state ID',states:'State ID',hastransition:'Geçiş animasyonu',animated:'Animasyonlu',idleanimated:'Sabit animasyonlu',maxframes:'Maks. kare sayısı'},
+'Katmanlar ve efektler':{layercount:'Katman sayısı',tags:'Katman etiketi',hasshadow:'Gölge katmanı',hasglow:'Işık katmanı',hasalpha:'Yarı saydam katman',hascolor:'Renklendirilebilir katman'},
+'Teknik bilgiler':{kind:'Parametre biçimi',parts:'Parametre sayısı',customparams:'Parametre içeriği',crafting:'Üretim masası',swfkb:'SWF boyutu (KB)',excludeddynamic:'Dinamik dışı'}}
 const names=Object.assign({name:'Ad',classname:'Mobi kodu'},...Object.values(fields))
-const multiFacets=['states']
-const facets=['type','category','furniline','environment','specialtype','size','states','kind'],bools='rare cansiton canlayon canstandon canputstuffon tradeable recyclable canrelink buyout bc rentbuyout crafting excludeddynamic hastransition animated idleanimated'.split(' ')
+const multiFacets=['states','dirs','tags']
+const multiList=(r,k)=>k==='states'?r.stateList:k==='dirs'?r.dirList:r.tagList
+const facets=['type','category','furniline','environment','specialtype','size','dirs','states','tags','kind'],bools='rare cansiton canlayon canstandon canputstuffon tradeable recyclable canrelink buyout bc rentbuyout crafting excludeddynamic hastransition animated idleanimated hasshadow hasglow hasalpha hascolor'.split(' ')
 const sortKeys=Object.keys(names).filter(k=>![...facets,...bools,'customparams'].includes(k))
 const words={...categories,dimmer:'Işık ayarı',extras:'Ekstralar',fortuna:'Fortuna',roller:'Silindir',wired_add_on:'Düzenek eklentisi',room:'Yer mobisi',wall:'Duvar mobisi','∅':'Tanımsız'}
 const ops={all:'Tümü',eq:'Eşit',ne:'Eşit değil',gt:'Büyük',ge:'Büyük eşit',lt:'Küçük',le:'Küçük eşit',range:'Arasında',has:'Değeri var',empty:'Değeri yok'}
@@ -37,7 +39,7 @@ const val=(r,k)=>r[k]??'∅',label=(k,x)=>k==='specialtype'?(x==='∅'?'Tanıms�
 let selected={}
 function test(r,k){
  let a=f[k],v=r[k]
- if(multiFacets.includes(k))return r.stateList.some(x=>selected[k].has(x))
+ if(multiFacets.includes(k))return multiList(r,k).some(x=>selected[k].has(x))
  if(facets.includes(k))return selected[k].has(val(r,k))||(k==='size'&&rotate&&selected[k].has(r.ydim+' × '+r.xdim))
  if(bools.includes(k))return a==='nil'?v==null:v===(a==='yes')
  let [op,b,c]=a,empty=v==null||v===''||(k.endsWith('offerid')&&v===-1)
@@ -63,7 +65,7 @@ function removeFilter(k){
   op.onchange()
  }
 }
-const GROUP_ICONS={'Genel bilgiler':'info','Kullanım':'hand','Satış ve kiralama':'coins','Boyut ve görünüm':'ruler','Durumlar ve animasyon':'layers','Teknik bilgiler':'code'}
+const GROUP_ICONS={'Genel bilgiler':'info','Kullanım':'hand','Satış ve kiralama':'coins','Boyut ve görünüm':'ruler','Durumlar ve animasyon':'layers','Katmanlar ve efektler':'sparkles','Teknik bilgiler':'code'}
 function build(){
  let root=$('filters'),opened=[...root.children].filter(x=>x.open).map(x=>x.dataset.title)
  root.replaceChildren();refs={};boolRefs={}
@@ -75,7 +77,7 @@ function build(){
  let field=el(d,'div','','field');field.dataset.key=k
  if(facets.includes(k)){
  let sub=el(field,'details'),sum=el(sub,'summary',t);sub.open=!!f[k]
- let values=[...new Set(multiFacets.includes(k)?rows.flatMap(r=>r.stateList):rows.map(r=>val(r,k)))].sort((a,b)=>k==='states'?(a==='∅'?1:b==='∅'?-1:Number(a)-Number(b)):tr.compare(label(k,a),label(k,b)))
+ let values=[...new Set(multiFacets.includes(k)?rows.flatMap(r=>multiList(r,k)):rows.map(r=>val(r,k)))].sort((a,b)=>(k==='states'||k==='dirs')?(a==='∅'?1:b==='∅'?-1:Number(a)-Number(b)):tr.compare(label(k,a),label(k,b)))
  let input=el(sub,'input');input.placeholder=t+' ara';input.style.width='100%';input.hidden=values.length<9
  let box=el(sub,'div','','opts');refs[k]={sum,items:[]};sub.ontoggle=()=>{if(sub.open&&sub.isConnected&&!loading)updateCounts(k)}
  for(let x of values){let l=el(box,'label'),a=el(l,'input');a.type='checkbox';a.checked=f[k]?.includes(x);el(l,'span',label(k,x));let num=el(l,'small')
@@ -106,7 +108,7 @@ $('find').oninput=()=>{let x=norm($('find').value);for(let d of $('filters').chi
 function updateCounts(k,extras){
  const counts=new Map()
  const count=r=>{
-  if(multiFacets.includes(k)){for(const v of r.stateList)counts.set(v,(counts.get(v)||0)+1)}
+  if(multiFacets.includes(k)){for(const v of multiList(r,k))counts.set(v,(counts.get(v)||0)+1)}
   else{let v=val(r,k);counts.set(v,(counts.get(v)||0)+1)}
  }
  matched.forEach(count)
@@ -402,7 +404,7 @@ async function detail(r){
    }
    startFrame()
   }
-  frame.src='imager.html?embed=1&v=swf12'
+  frame.src='imager.html?embed=1&v=swf19'
  }
 
  if(window.SwfViewer?.prefetchSwf){
@@ -417,7 +419,7 @@ async function detail(r){
   const raw=items[r.key]
   if(!raw)throw Error('missing')
   $('json').textContent=JSON.stringify(raw,null,2);$('raw').disabled=false
-  if(frameLoaded)frame.contentWindow?.updateProps?.(raw,true)
+  if(frameLoaded)frame.contentWindow?.updateProps?.({...r,...raw},true)
  }catch(e){if(!signal.aborted){$('json').textContent='Ayrıntılar alınamadı. Kapatıp yeniden dene.'}}
 }
 let lastCardsSig=''
@@ -490,7 +492,7 @@ async function load(){
  const earlyIdx=window.__earlyIndex;window.__earlyIndex=null
  const index=(earlyIdx?await earlyIdx:null)||await get('index.json',signal,'no-cache')
  version=index[h].furnidata.hash
- const archVer='5-'+(index[h].furnidata.archiveHash||version)
+ const archVer='6-'+(index[h].furnidata.archiveHash||version)
  try{localStorage.setItem('archVer_'+h,archVer)}catch{}
  const earlyArc=window.__earlyArchive;window.__earlyArchive=null
  const data=(earlyArc&&earlyArc.h===h&&earlyArc.v===archVer?await earlyArc.p:null)||await get('archive/'+h+'.json?v='+archVer,signal)
@@ -506,6 +508,8 @@ async function load(){
  r.crafting=r.parts===1&&!/crackable/i.test(r.classname||'')&&(/^[a-z]+\d{2}[a-z]?$/i.test(s)||s.toLowerCase()==='ccreator')
 
  r.stateList=r.states?String(r.states).split(','):['∅']
+ r.dirList=r.dirs?String(r.dirs).split(','):['∅']
+ r.tagList=r.tags?String(r.tags).split(','):['∅']
  r.specialtype=r.specialtype==null||r.specialtype===''?'∅':String(r.specialtype)
  if(r.xdim!=null&&r.ydim!=null){r.area=r.xdim*r.ydim;r.size=r.xdim+' × '+r.ydim}
  for(let k of facets)if(!r[k])r[k]='∅'

@@ -38,6 +38,7 @@ dialog{background:var(--surface);color:var(--text);padding:0;border:1px solid va
 /* Group boundaries and nested controls */
 #panel,.opts{scrollbar-width:thin;scrollbar-color:var(--line) transparent;scrollbar-gutter:stable}
 #panel{padding-right:12px}
+#filters{padding-bottom:42dvh}
 summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px}
 summary::-webkit-details-marker{display:none}
 summary:after{content:"";width:6px;height:6px;border:solid var(--soft);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .18s;margin-right:5px}
