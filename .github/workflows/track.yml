@@ -69,6 +69,13 @@ jobs:
           if ! timeout 90s python3 build_swf_states.py "${args[@]}"; then
             echo "::warning::Furniture state update incomplete. Keeping the last saved index."
           fi
+          thumb_args=(--workers 8 --limit 80)
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$(date -u +%H)" == 03 ]]; then
+            thumb_args+=(--retry-skip)
+          fi
+          if ! (python3 -c "import PIL" 2>/dev/null || pip install --quiet pillow) || ! timeout 90s python3 build_avatar_thumbs.py "${thumb_args[@]}"; then
+            echo "::warning::Avatar thumbs update incomplete. Keeping existing atlases."
+          fi
           git add state site ':!state/furnistatedata.json.tmp'
           if ! git diff --cached --quiet; then
             git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Gamedata güncellendi"
@@ -77,6 +84,7 @@ jobs:
           python3 build_furni.py
           python3 build_promos.py
           python3 build_archive.py
+          python3 build_avatar.py
           # Version the embedded viewer before hashing both parent scripts.
           for asset in viewer.css swf-viewer.js imager.js; do
             version=$(sha256sum "site/$asset" | cut -c1-16)
@@ -93,6 +101,11 @@ jobs:
             sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" site/archive.html
             grep -Fq "$asset?v=$version" site/archive.html
           done
+          for asset in avatar.css avatar.js avatar-renderer.js; do
+            version=$(sha256sum "site/$asset" | cut -c1-16)
+            sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" site/avatar.html
+            grep -Fq "$asset?v=$version" site/avatar.html
+          done
           # Version the published assets without modifying the committed source.
           for asset in style.css app.js promos.js promos.css; do
             version=$(sha256sum "site/$asset" | cut -c1-16)
@@ -101,7 +114,7 @@ jobs:
           done
           for asset in common.css common.js; do
             version=$(sha256sum "site/$asset" | cut -c1-16)
-            for page in index.html archive.html texts.html lobby.html; do
+            for page in index.html archive.html texts.html lobby.html avatar.html; do
               sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" "site/$page"
               grep -Fq "$asset?v=$version" "site/$page"
             done

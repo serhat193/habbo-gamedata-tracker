@@ -4451,6 +4451,7 @@ window.SwfViewer = (() => {
     pickInitialState,
     trimCanvasTransparent,
     parseSwf,
+    encodeApng,
     exportSceneBlob,
     exportTransitionApng,
     copySceneFrame,

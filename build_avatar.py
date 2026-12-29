@@ -1,0 +1,280 @@
+"""Build compact avatar data bundles (figuredata, figuremap, handitems, client URL) per hotel."""
+from pathlib import Path
+import ast
+import json
+import re
+import xml.etree.ElementTree as ET
+from urllib.request import Request, urlopen
+
+HOTELS = ("TR", "COM", "Sandbox")
+STATE = Path("state")
+OUT = Path("site/avatar")
+
+# Habbo's figuredata JSON endpoint turns 6-char hex codes matching scientific notation
+# (e.g. "4481e5", "096e16", "795e53", "9830e3") into floats/ints.
+KNOWN_HEX_FIXES = {
+    "2:1354": "4481E5",
+    "3:1185": "096E16",
+    "3:1224": "795E53",
+    "3:1240": "9830E3",
+}
+
+
+def normalize_hex(palette_id, color_id, raw):
+    key = f"{palette_id}:{color_id}"
+    if key in KNOWN_HEX_FIXES:
+        return KNOWN_HEX_FIXES[key]
+    if isinstance(raw, bool) or raw is None:
+        return "FFFFFF"
+    if isinstance(raw, int):
+        s = str(raw).zfill(6)
+        if re.fullmatch(r"[0-9A-Fa-f]{6}", s):
+            return s.upper()
+    if isinstance(raw, float):
+        # Best-effort fallback if a new scientific-notation hex appears offline.
+        s = str(int(round(raw))).zfill(6)
+        if re.fullmatch(r"[0-9A-Fa-f]{6}", s):
+            return s.upper()
+    s = str(raw).strip().lstrip("#").upper()
+    if re.fullmatch(r"[0-9A-F]{3}", s):
+        s = "".join(c * 2 for c in s)
+    if re.fullmatch(r"[0-9A-F]{6}", s):
+        return s
+    return "FFFFFF"
+
+
+def as_list(x):
+    if x is None:
+        return []
+    return x if isinstance(x, list) else [x]
+
+
+def fetch_text(url, timeout=10):
+    req = Request(url, headers={"User-Agent": "HabboGamedataTracker/1.0"})
+    with urlopen(req, timeout=timeout) as resp:
+        if resp.status != 200:
+            raise ValueError(f"HTTP {resp.status}")
+        return resp.read().decode("utf-8-sig")
+
+
+def parse_flash_client_url(ext_vars):
+    raw = str(ext_vars.get("flash.client.url") or "").strip()
+    if raw.startswith("//"):
+        raw = "https:" + raw
+    elif raw.startswith("http://"):
+        raw = "https://" + raw[len("http://"):]
+    if raw and not raw.endswith("/"):
+        raw += "/"
+    return raw
+
+
+def parse_figuredata_xml_colors(ext_vars):
+    """Fetch official figuredata XML (if reachable) to avoid JSON numeric-hex corruption."""
+    raw = ext_vars.get("external.figurepartlist.txt")
+    if not raw:
+        return {}
+    url = None
+    try:
+        parsed = ast.literal_eval(str(raw))
+        if isinstance(parsed, (list, tuple)):
+            for candidate in parsed:
+                c = str(candidate).strip()
+                if c.startswith("https://"):
+                    url = c
+                    break
+            if not url and parsed:
+                url = str(parsed[0]).strip().replace("http://", "https://", 1)
+    except Exception:
+        c = str(raw).strip()
+        if c.startswith("http"):
+            url = c.replace("http://", "https://", 1)
+    if not url:
+        return {}
+    xml_text = fetch_text(url, timeout=10)
+    root = ET.fromstring(xml_text)
+    colors = {}
+    for pal in root.findall("./colors/palette"):
+        pid = str(pal.attrib.get("id", "")).strip()
+        for col in pal.findall("./color"):
+            cid = str(col.attrib.get("id", "")).strip()
+            hx = (col.text or "").strip().lstrip("#").upper()
+            if pid and cid and re.fullmatch(r"[0-9A-F]{6}", hx):
+                colors[f"{pid}:{cid}"] = hx
+    return colors
+
+
+def parse_figuremap_xml(xml_text):
+    root = ET.fromstring(xml_text)
+    libs = {}
+    for lib in root.findall("./lib"):
+        lib_id = str(lib.attrib.get("id", "")).strip()
+        if not lib_id:
+            continue
+        parts = []
+        for part in lib.findall("./part"):
+            ptype = str(part.attrib.get("type", "")).strip()
+            pid = str(part.attrib.get("id", "")).strip()
+            if ptype and pid:
+                parts.append(f"{ptype}:{pid}")
+        if parts:
+            libs[lib_id] = parts
+    return libs
+
+
+def load_figuremap(hotel, flash_client_url):
+    cache_path = STATE / hotel / "figuremap.json"
+    cached = None
+    if cache_path.exists():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf8"))
+        except Exception:
+            cached = None
+    if cached and cached.get("url") == flash_client_url and cached.get("libs"):
+        return cached["libs"]
+    if flash_client_url:
+        try:
+            xml_text = fetch_text(flash_client_url + "figuremap.xml", timeout=10)
+            libs = parse_figuremap_xml(xml_text)
+            if libs:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_text(
+                    json.dumps({"url": flash_client_url, "libs": libs}, ensure_ascii=False, separators=(",", ":")),
+                    encoding="utf8",
+                )
+                print(f"{hotel} figuremap fetched: {len(libs)} libs")
+                return libs
+        except Exception as exc:
+            print(f"{hotel} figuremap fetch skipped ({exc})")
+    if cached and cached.get("libs"):
+        return cached["libs"]
+    return None
+
+
+def build_hotel(hotel):
+    fd_path = STATE / hotel / "figurepartlist_json.json"
+    ev_path = STATE / hotel / "external_variables.json"
+    et_path = STATE / hotel / "external_texts.json"
+    if not fd_path.exists():
+        print(f"{hotel} skipped (missing figurepartlist_json.json)")
+        return
+
+    fd = json.loads(fd_path.read_text(encoding="utf8"))
+    ext_vars = json.loads(ev_path.read_text(encoding="utf8")) if ev_path.exists() else {}
+    ext_texts = json.loads(et_path.read_text(encoding="utf8")) if et_path.exists() else {}
+
+    flash_client_url = parse_flash_client_url(ext_vars)
+
+    xml_colors = {}
+    try:
+        xml_colors = parse_figuredata_xml_colors(ext_vars)
+    except Exception:
+        xml_colors = {}
+
+    palettes = {}
+    for key, val in fd.items():
+        if not key.startswith("palette:") or key.count(":") != 2:
+            continue
+        _, pid, _ = key.split(":", 2)
+        cid = val["id"]
+        hx = xml_colors.get(f"{pid}:{cid}") or normalize_hex(pid, cid, val.get("content"))
+        palettes.setdefault(pid, []).append({
+            "id": int(cid),
+            "hex": hx,
+            "club": int(val.get("club", 0) or 0),
+            "idx": int(val.get("index", 0) or 0),
+            "sel": int(val.get("selectable", 1) or 0),
+        })
+    for pid in palettes:
+        palettes[pid].sort(key=lambda c: (c["idx"], c["id"]))
+
+    settypes = {}
+    for key, val in fd.items():
+        if not key.startswith("settype:") or key.count(":") != 1:
+            continue
+        stype = str(val["type"])
+        settypes[stype] = {
+            "palette": str(val["paletteid"]),
+            "mand_m": int(val.get("mand_m_0", 0) or 0),
+            "mand_f": int(val.get("mand_f_0", 0) or 0),
+            "sets": [],
+        }
+
+    for key, val in fd.items():
+        if not key.startswith("settype:") or key.count(":") != 2:
+            continue
+        _, stype, _ = key.split(":", 2)
+        if stype not in settypes:
+            continue
+        parts = []
+        for p in as_list(val.get("part")):
+            parts.append([
+                str(p["type"]),
+                int(p["id"]),
+                int(p.get("colorable", 0) or 0),
+                int(p.get("colorindex", 0) or 0),
+                int(p.get("index", 0) or 0),
+            ])
+        hidden_raw = val.get("hiddenlayers")
+        hidden = []
+        if isinstance(hidden_raw, dict):
+            for hl in as_list(hidden_raw.get("layer")):
+                pt = hl.get("parttype") if isinstance(hl, dict) else None
+                if pt:
+                    hidden.append(str(pt))
+        entry = {
+            "id": int(val["id"]),
+            "g": str(val.get("gender", "U") or "U"),
+            "c": int(val.get("club", 0) or 0),
+            "col": int(val.get("colorable", 0) or 0),
+            "sel": int(val.get("selectable", 0) or 0),
+            "p": parts,
+        }
+        if int(val.get("sellable", 0) or 0):
+            entry["s"] = 1
+        if hidden:
+            entry["h"] = hidden
+        settypes[stype]["sets"].append(entry)
+
+    for stype in settypes:
+        settypes[stype]["sets"].sort(key=lambda s: s["id"])
+
+    handitems = {}
+    for k, v in ext_texts.items():
+        if not k.startswith("handitem"):
+            continue
+        suffix = k[len("handitem"):]
+        if suffix.isdigit() and int(suffix) > 0:
+            handitems[str(int(suffix))] = str(v)
+    handitems = dict(sorted(handitems.items(), key=lambda kv: int(kv[0])))
+
+    libs = load_figuremap(hotel, flash_client_url)
+
+    payload = {
+        "clientUrl": flash_client_url,
+        "palettes": palettes,
+        "settypes": settypes,
+        "handitems": handitems,
+    }
+    if libs:
+        payload["map"] = libs
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    out_path = OUT / f"{hotel}.json"
+    tmp = out_path.with_suffix(".tmp")
+    tmp.write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf8",
+    )
+    tmp.replace(out_path)
+    total_sets = sum(len(st["sets"]) for st in settypes.values())
+    size_kb = out_path.stat().st_size / 1024
+    print(f"{hotel}: {total_sets} sets, {len(handitems)} handitems, map={'yes' if libs else 'no'}, {size_kb:.1f} KB")
+
+
+def main():
+    for hotel in HOTELS:
+        build_hotel(hotel)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,1416 @@
+"use strict";
+
+/* ============================================================================
+ * Avatar SWF Renderer — Habbo kıyafet SWF'lerini indirip tarayıcıda çizer.
+ * Seviye 1: Lazy bitmap decode, yüksek paralellik, renksiz önbellek, GPU boyama.
+ * Seviye 2: Kategori başına tek WebP önizleme atlası (avatar/thumbs/*.webp).
+ * ============================================================================ */
+window.AvatarRenderer = (() => {
+  const MAX_CONCURRENT = 12;
+  const SWF_CACHE_LIMIT = 100;
+  const MAX_SWF_BYTES = 12 * 1024 * 1024;
+  const MAX_INFLATED_BYTES = 24 * 1024 * 1024;
+  const MAX_IMAGE_DIM = 2048;
+  const FETCH_TIMEOUT_MS = 12000;
+  const THUMB_IDB_NAME = "habbo-avatar-thumb-cache";
+  const THUMB_IDB_STORE = "thumbs";
+  const THUMB_IDB_VERSION = 3;
+  const MAP_IDB_NAME = "habbo-avatar-map-cache";
+  const MAP_IDB_STORE = "maps";
+  const MAP_IDB_VERSION = 1;
+  const ATLAS_CELL = 56;
+
+  const textDecoder = new TextDecoder("utf-8");
+
+  /* ------------------------------------------------------------------------
+   * Temel yardımcılar
+   * ------------------------------------------------------------------------ */
+  function createCanvas(w, h) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function normalizeHex(hex) {
+    if (hex == null) return null;
+    let s = String(hex).trim().replace(/^#/, "").toUpperCase();
+    if (/^[0-9A-F]{3}$/.test(s)) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+    if (!/^[0-9A-F]{6}$/.test(s)) return null;
+    return s;
+  }
+
+  function unpremultiply(channel, alpha) {
+    if (alpha <= 0) return 0;
+    if (alpha >= 255) return channel;
+    return Math.min(255, Math.round((channel * 255) / alpha));
+  }
+
+  async function inflateBytes(bytes, maxSize) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (window.pako && typeof window.pako.inflate === "function") {
+      const out = window.pako.inflate(u8);
+      if (out.byteLength > maxSize) throw new Error("SWF verisi boyut sınırını aştı.");
+      return out instanceof Uint8Array ? out : new Uint8Array(out);
+    }
+    if (typeof DecompressionStream !== "undefined") {
+      const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate"));
+      const reader = stream.getReader();
+      const chunks = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxSize) {
+          await reader.cancel();
+          throw new Error("SWF verisi boyut sınırını aştı.");
+        }
+        chunks.push(value);
+      }
+      const merged = new Uint8Array(total);
+      let off = 0;
+      for (const ch of chunks) {
+        merged.set(ch, off);
+        off += ch.byteLength;
+      }
+      return merged;
+    }
+    throw new Error("Zlib açıcı bulunamadı (pako/DecompressionStream).");
+  }
+
+  async function decodeBitmap(desc) {
+    const { tagType, format, width, height, colorTableSize, data } = desc;
+    const isLossless2 = tagType === 36;
+    const pixelCount = width * height;
+    const expectedMax =
+      format === 5
+        ? pixelCount * 4
+        : colorTableSize * (isLossless2 ? 4 : 3) + ((width + 3) & ~3) * height;
+    const src = await inflateBytes(data, Math.max(expectedMax, 1024));
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(width, height);
+    const dst = img.data;
+
+    if (format === 5) {
+      if (src.length < pixelCount * 4) return null;
+      for (let i = 0; i < pixelCount * 4; i += 4) {
+        const a = isLossless2 ? src[i] : 255;
+        if (a === 0) continue;
+        if (isLossless2 && a < 255) {
+          dst[i] = unpremultiply(src[i + 1], a);
+          dst[i + 1] = unpremultiply(src[i + 2], a);
+          dst[i + 2] = unpremultiply(src[i + 3], a);
+        } else {
+          dst[i] = src[i + 1];
+          dst[i + 1] = src[i + 2];
+          dst[i + 2] = src[i + 3];
+        }
+        dst[i + 3] = a;
+      }
+    } else if (format === 3) {
+      const entrySize = isLossless2 ? 4 : 3;
+      const paletteBytes = colorTableSize * entrySize;
+      const stride = (width + 3) & ~3;
+      if (src.length < paletteBytes + stride * height) return null;
+      for (let y = 0; y < height; y++) {
+        const rowOff = paletteBytes + y * stride;
+        const dstRow = y * width * 4;
+        for (let x = 0; x < width; x++) {
+          const idx = src[rowOff + x];
+          if (idx >= colorTableSize) continue;
+          const p = idx * entrySize;
+          const d = dstRow + x * 4;
+          if (isLossless2) {
+            const a = src[p + 3];
+            if (a === 0) continue;
+            if (a < 255) {
+              dst[d] = unpremultiply(src[p], a);
+              dst[d + 1] = unpremultiply(src[p + 1], a);
+              dst[d + 2] = unpremultiply(src[p + 2], a);
+            } else {
+              dst[d] = src[p];
+              dst[d + 1] = src[p + 1];
+              dst[d + 2] = src[p + 2];
+            }
+            dst[d + 3] = a;
+          } else {
+            dst[d] = src[p];
+            dst[d + 1] = src[p + 1];
+            dst[d + 2] = src[p + 2];
+            dst[d + 3] = 255;
+          }
+        }
+      }
+    } else {
+      return null;
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas;
+  }
+
+  /* ------------------------------------------------------------------------
+   * GPU hızında kutucuk çizimi & anında renklendirme (getImageData yok)
+   * ------------------------------------------------------------------------ */
+  const tileScratch = typeof document !== "undefined" ? createCanvas(ATLAS_CELL, ATLAS_CELL) : null;
+
+  function drawLayeredTileToCanvas(canvas, layers, hex1, hex2) {
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, cw, ch);
+
+    const h1 = normalizeHex(hex1);
+    const h2 = normalizeHex(hex2) || h1;
+
+    for (let i = 0; i < layers.length; i++) {
+      const ly = layers[i];
+      const tint = ly.ch === 0 ? null : (ly.ch === 2 ? h2 : h1);
+      if (!tint || tint === "FFFFFF") {
+        ctx.drawImage(ly.src, ly.sx, ly.sy, ly.sw, ly.sh, 0, 0, cw, ch);
+        continue;
+      }
+      if (tileScratch.width !== cw || tileScratch.height !== ch) {
+        tileScratch.width = cw;
+        tileScratch.height = ch;
+      }
+      const sCtx = tileScratch.getContext("2d");
+      sCtx.imageSmoothingEnabled = false;
+      sCtx.globalCompositeOperation = "source-over";
+      sCtx.clearRect(0, 0, cw, ch);
+      sCtx.drawImage(ly.src, ly.sx, ly.sy, ly.sw, ly.sh, 0, 0, cw, ch);
+      sCtx.globalCompositeOperation = "multiply";
+      sCtx.fillStyle = "#" + tint;
+      sCtx.fillRect(0, 0, cw, ch);
+      sCtx.globalCompositeOperation = "destination-in";
+      sCtx.drawImage(ly.src, ly.sx, ly.sy, ly.sw, ly.sh, 0, 0, cw, ch);
+      sCtx.globalCompositeOperation = "source-over";
+      ctx.drawImage(tileScratch, 0, 0);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+   * IndexedDB yardımcıları (toplu okuma dahil)
+   * ------------------------------------------------------------------------ */
+  function openDb(name, store, version) {
+    return new Promise((resolve) => {
+      if (typeof indexedDB === "undefined") return resolve(null);
+      try {
+        const req = indexedDB.open(name, version);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  const mapDbPromise = openDb(MAP_IDB_NAME, MAP_IDB_STORE, MAP_IDB_VERSION);
+  const thumbDbPromise = openDb(THUMB_IDB_NAME, THUMB_IDB_STORE, THUMB_IDB_VERSION);
+
+  async function idbGet(dbPromise, store, key) {
+    const db = await dbPromise;
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(store, "readonly");
+        const req = tx.objectStore(store).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  async function idbGetMany(dbPromise, store, keys) {
+    const map = new Map();
+    if (!keys.length) return map;
+    const db = await dbPromise;
+    if (!db) return map;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(store, "readonly");
+        const os = tx.objectStore(store);
+        let left = keys.length;
+        for (const k of keys) {
+          const req = os.get(k);
+          req.onsuccess = () => {
+            if (req.result) map.set(k, req.result);
+            if (--left === 0) resolve(map);
+          };
+          req.onerror = () => {
+            if (--left === 0) resolve(map);
+          };
+        }
+      } catch {
+        resolve(map);
+      }
+    });
+  }
+
+  async function idbPut(dbPromise, store, key, val) {
+    const db = await dbPromise;
+    if (!db) return;
+    try {
+      const tx = db.transaction(store, "readwrite");
+      tx.objectStore(store).put(val, key);
+    } catch {
+      // Sessizce geç
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+   * Karakter çizimi için renk tonlama (multiply)
+   * ------------------------------------------------------------------------ */
+  const tintCache = new WeakMap();
+
+  function getTintedCanvas(canvas, hex) {
+    const norm = normalizeHex(hex);
+    if (!norm || norm === "FFFFFF") return canvas;
+    let byHex = tintCache.get(canvas);
+    if (!byHex) {
+      byHex = new Map();
+      tintCache.set(canvas, byHex);
+    }
+    if (byHex.has(norm)) return byHex.get(norm);
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const out = createCanvas(w, h);
+    const ctx = out.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(canvas, 0, 0);
+    ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = "#" + norm;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.drawImage(canvas, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+
+    if (byHex.size > 24) byHex.clear();
+    byHex.set(norm, out);
+    return out;
+  }
+
+  /* ------------------------------------------------------------------------
+   * Avatar SWF Ayrıştırıcısı (Lazy bitmap decode — sadece kullanılan kare açılır)
+   * ------------------------------------------------------------------------ */
+  async function parseAvatarSwf(arrayBuffer, libId) {
+    const raw = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
+    if (raw.byteLength < 8 || raw.byteLength > MAX_SWF_BYTES) {
+      throw new Error("Geçersiz avatar SWF boyutu: " + libId);
+    }
+    const sig = textDecoder.decode(raw.subarray(0, 3));
+    if (sig !== "CWS" && sig !== "FWS") {
+      throw new Error("Desteklenmeyen SWF imzası: " + sig);
+    }
+    const body = sig === "CWS" ? await inflateBytes(raw.subarray(8), MAX_INFLATED_BYTES) : raw.subarray(8);
+    if (body.byteLength < 9) throw new Error("Eksik SWF gövdesi: " + libId);
+
+    const dv = new DataView(body.buffer, body.byteOffset, body.byteLength);
+    const nbits = body[0] >> 3;
+    const rectBytes = Math.ceil((5 + 4 * nbits) / 8);
+    let pos = rectBytes + 4;
+
+    const symbols = new Map();
+    const binaries = [];
+    const bitmaps = new Map();
+
+    while (pos + 2 <= body.byteLength) {
+      const header = dv.getUint16(pos, true);
+      pos += 2;
+      const tagType = header >> 6;
+      let tagLen = header & 0x3f;
+      if (tagLen === 0x3f) {
+        if (pos + 4 > body.byteLength) break;
+        tagLen = dv.getUint32(pos, true);
+        pos += 4;
+      }
+      if (tagType === 0) break;
+      const end = pos + tagLen;
+      if (end > body.byteLength) break;
+
+      if (tagType === 76 || tagType === 56) {
+        if (pos + 2 <= end) {
+          const count = dv.getUint16(pos, true);
+          let p = pos + 2;
+          for (let i = 0; i < count && p + 2 <= end; i++) {
+            const charId = dv.getUint16(p, true);
+            p += 2;
+            const nul = body.indexOf(0, p);
+            if (nul === -1 || nul >= end) break;
+            const name = textDecoder.decode(body.subarray(p, nul));
+            p = nul + 1;
+            if (charId !== 0) {
+              let list = symbols.get(charId);
+              if (!list) {
+                list = [];
+                symbols.set(charId, list);
+              }
+              list.push(name);
+            }
+          }
+        }
+      } else if (tagType === 87) {
+        if (tagLen > 6) binaries.push(body.subarray(pos + 6, end));
+      } else if (tagType === 36 || tagType === 20) {
+        if (pos + 7 <= end) {
+          const charId = dv.getUint16(pos, true);
+          const format = body[pos + 2];
+          const width = dv.getUint16(pos + 3, true);
+          const height = dv.getUint16(pos + 5, true);
+          let dataStart = pos + 7;
+          let colorTableSize = 0;
+          if (format === 3) {
+            if (dataStart >= end) {
+              pos = end;
+              continue;
+            }
+            colorTableSize = body[dataStart] + 1;
+            dataStart += 1;
+          }
+          if ((format === 3 || format === 5) && width > 0 && height > 0 && width <= MAX_IMAGE_DIM && height <= MAX_IMAGE_DIM) {
+            bitmaps.set(charId, { tagType, format, width, height, colorTableSize, data: body.subarray(dataStart, end) });
+          }
+        }
+      }
+      pos = end;
+    }
+
+    const parser = new DOMParser();
+    const offsets = new Map();
+    const aliases = new Map();
+    let manifestName = libId;
+
+    for (const bin of binaries) {
+      const str = textDecoder.decode(bin).replace(/\0+$/, "").trim();
+      if (!str.startsWith("<") || /<!DOCTYPE/i.test(str)) continue;
+      const doc = parser.parseFromString(str, "application/xml");
+      if (doc.querySelector("parsererror")) continue;
+      const root = doc.documentElement;
+      const rootTag = (root.localName || root.tagName || "").toLowerCase();
+      if (rootTag !== "manifest") continue;
+
+      const libEl = root.querySelector("library");
+      if (libEl && libEl.getAttribute("name")) manifestName = libEl.getAttribute("name");
+      for (const el of root.querySelectorAll("asset")) {
+        const name = el.getAttribute("name");
+        if (!name) continue;
+        const param = el.querySelector('param[key="offset"]');
+        let ox = 0;
+        let oy = 0;
+        if (param) {
+          const parts = (param.getAttribute("value") || "0,0").split(",");
+          ox = parseInt(parts[0], 10) || 0;
+          oy = parseInt(parts[1], 10) || 0;
+        }
+        offsets.set(name, { ox, oy });
+      }
+      for (const el of root.querySelectorAll("alias")) {
+        const name = el.getAttribute("name");
+        const link = el.getAttribute("link");
+        if (!name || !link) continue;
+        aliases.set(name, {
+          link,
+          fliph: el.getAttribute("fliph") === "1" || el.getAttribute("fliph") === "true",
+          flipv: el.getAttribute("flipv") === "1" || el.getAttribute("flipv") === "true",
+        });
+      }
+    }
+
+    const stripPrefix = (sym) => {
+      for (const pfx of [libId + "_", manifestName + "_"]) {
+        if (sym.startsWith(pfx)) return sym.slice(pfx.length);
+      }
+      const idx = sym.indexOf("_h_");
+      if (idx !== -1) return sym.slice(idx + 1);
+      return sym;
+    };
+
+    // Görselleri şimdi açma! Sadece tanımlayıcısını sakla.
+    const assets = new Map();
+    for (const [charId, desc] of bitmaps) {
+      const symNames = symbols.get(charId);
+      if (!symNames || !symNames.length) continue;
+      for (const sym of symNames) {
+        const key = stripPrefix(sym);
+        const off = offsets.get(key) || offsets.get(sym) || { ox: 0, oy: 0 };
+        assets.set(key, { desc, ox: off.ox, oy: off.oy, canvas: null, promise: null });
+      }
+    }
+
+    return { libId, assets, aliases, offsets };
+  }
+
+  async function resolveAsset(lib, name, depth = 0) {
+    if (!lib || depth > 5) return null;
+    const entry = lib.assets.get(name);
+    if (entry) {
+      if (!entry.canvas) {
+        if (!entry.promise) {
+          entry.promise = decodeBitmap(entry.desc).catch(() => null);
+        }
+        entry.canvas = await entry.promise;
+        if (!entry.canvas) return null;
+      }
+      return { canvas: entry.canvas, ox: entry.ox, oy: entry.oy, fliph: false, flipv: false };
+    }
+    const alias = lib.aliases.get(name);
+    if (alias) {
+      const target = await resolveAsset(lib, alias.link, depth + 1);
+      if (target) {
+        const off = lib.offsets.get(name);
+        return {
+          canvas: target.canvas,
+          ox: off ? off.ox : target.ox,
+          oy: off ? off.oy : target.oy,
+          fliph: alias.fliph ? !target.fliph : target.fliph,
+          flipv: alias.flipv ? !target.flipv : target.flipv,
+        };
+      }
+    }
+    return null;
+  }
+
+  /* ------------------------------------------------------------------------
+   * SWF indirme kuyruğu & LRU önbellek
+   * ------------------------------------------------------------------------ */
+  const swfCache = new Map();
+  const swfInflight = new Map();
+  const queue = [];
+  let activeFetches = 0;
+
+  function pumpQueue() {
+    while (activeFetches < MAX_CONCURRENT && queue.length) {
+      const job = queue.shift();
+      activeFetches++;
+      job.run()
+        .then(job.resolve, job.reject)
+        .finally(() => {
+          activeFetches--;
+          pumpQueue();
+        });
+    }
+  }
+
+  function enqueue(fn) {
+    return new Promise((resolve, reject) => {
+      queue.push({ run: fn, resolve, reject });
+      pumpQueue();
+    });
+  }
+
+  async function fetchWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.arrayBuffer();
+    } finally {
+      if (t) clearTimeout(t);
+    }
+  }
+
+  function loadSwf(clientUrl, libId) {
+    const key = clientUrl + libId;
+    if (swfCache.has(key)) {
+      const val = swfCache.get(key);
+      swfCache.delete(key);
+      swfCache.set(key, val);
+      return Promise.resolve(val);
+    }
+    if (swfInflight.has(key)) return swfInflight.get(key);
+
+    const p = enqueue(async () => {
+      const url = clientUrl + encodeURIComponent(libId) + ".swf";
+      const buf = await fetchWithTimeout(url);
+      const parsed = await parseAvatarSwf(buf, libId);
+      if (swfCache.size >= SWF_CACHE_LIMIT) {
+        const first = swfCache.keys().next().value;
+        swfCache.delete(first);
+      }
+      swfCache.set(key, parsed);
+      return parsed;
+    }).finally(() => {
+      swfInflight.delete(key);
+    });
+
+    swfInflight.set(key, p);
+    return p;
+  }
+
+  /* ------------------------------------------------------------------------
+   * Seviye 2: Hazır WebP sprite atlası yöneticisi
+   * ------------------------------------------------------------------------ */
+  let atlasIndexPromise = null;
+  const atlasImagePromises = new Map();
+
+  function loadAtlasIndex() {
+    if (!atlasIndexPromise) {
+      atlasIndexPromise = fetch("avatar/thumbs/index.json", { cache: "no-cache" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data || !data.cats) return null;
+          const fmt = Number(data.fmt) || 1;
+          const posMaps = {};
+          for (const [cat, entries] of Object.entries(data.cats)) {
+            const m = new Map();
+            if (fmt >= 2) {
+              for (let i = 0; i < entries.length; i++) {
+                const row = entries[i];
+                if (!Array.isArray(row) || row.length < 3) continue;
+                const pairs = [];
+                for (let j = 1; j + 1 < row.length; j += 2) {
+                  pairs.push({ slot: row[j], ch: row[j + 1] });
+                }
+                m.set(row[0], pairs);
+              }
+            } else {
+              for (let i = 0; i < entries.length; i++) {
+                m.set(entries[i], [{ slot: i, ch: 1 }]);
+              }
+            }
+            posMaps[cat] = m;
+          }
+          return { fmt, v: data.v || "1", cell: data.cell || ATLAS_CELL, cols: data.cols || 16, posMaps };
+        })
+        .catch(() => null);
+    }
+    return atlasIndexPromise;
+  }
+
+  function loadAtlasImage(cat, version) {
+    const key = `${cat}?v=${version}`;
+    if (!atlasImagePromises.has(key)) {
+      const p = new Promise((resolve) => {
+        const img = new Image();
+        img.decoding = "async";
+        img.onload = () => {
+          if (typeof img.decode === "function") {
+            img.decode().then(() => resolve(img), () => resolve(img));
+          } else {
+            resolve(img);
+          }
+        };
+        img.onerror = () => resolve(null);
+        img.src = `avatar/thumbs/${encodeURIComponent(cat)}.webp?v=${encodeURIComponent(version)}`;
+      });
+      atlasImagePromises.set(key, p);
+    }
+    return atlasImagePromises.get(key);
+  }
+
+  /* ------------------------------------------------------------------------
+   * Figuremap yöneticisi
+   * ------------------------------------------------------------------------ */
+  function buildPartToLib(libsObj) {
+    const map = new Map();
+    if (!libsObj) return map;
+    for (const [libId, parts] of Object.entries(libsObj)) {
+      if (!Array.isArray(parts)) continue;
+      for (const pk of parts) {
+        if (!map.has(pk)) map.set(pk, libId);
+      }
+    }
+    return map;
+  }
+
+  function parseFiguremapXml(xmlText) {
+    const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    if (doc.querySelector("parsererror")) throw new Error("figuremap.xml ayrıştırılamadı.");
+    const libs = {};
+    for (const libEl of doc.querySelectorAll("lib")) {
+      const libId = libEl.getAttribute("id");
+      if (!libId) continue;
+      const parts = [];
+      for (const partEl of libEl.querySelectorAll("part")) {
+        const t = partEl.getAttribute("type");
+        const id = partEl.getAttribute("id");
+        if (t && id) parts.push(`${t}:${id}`);
+      }
+      if (parts.length) libs[libId] = parts;
+    }
+    return libs;
+  }
+
+  /* ------------------------------------------------------------------------
+   * Habbo İskelet / Çizim Sırası Sabitleri
+   * ------------------------------------------------------------------------ */
+  const HEAD_TYPES = new Set(["hd", "fc", "ey", "hr", "hrb", "ha", "he", "ea", "fa"]);
+  const LEFT_ARM_TYPES = new Set(["lh", "ls", "lc", "mcl", "ptl"]);
+  const RIGHT_ARM_TYPES = new Set(["rh", "rs", "rc", "mcr", "ptr"]);
+  const BODY_TYPES = new Set(["bd", "sh", "lg", "ch", "wa", "ca", "cp", "cc", "mc", "mco", "mcu", "pt"]);
+  const NO_TINT_TYPES = new Set(["ey", "ri", "li"]);
+
+  const FLIP_PART_MAP = { lh: "rh", rh: "lh", ls: "rs", rs: "ls", lc: "rc", rc: "lc", mcl: "mcr", mcr: "mcl", ptl: "ptr", ptr: "ptl" };
+
+  // Simetrik 3B çizim sırası: tüm sağ/sol çiftleri (kol, kol ağzı, aksesuar, pet)
+  // ve aynalı yönler (4=2, 5=1, 6=0) aynı anatomik kuraldan otomatik üretilir.
+  const ORD_L = ["lh", "ls", "lc", "mcl", "ptl", "li"];
+  const ORD_R = ["rh", "rs", "rc", "mcr", "ptr", "ri"];
+  const ORD_T = ["bd", "sh", "lg", "ch", "cp", "cc", "wa", "ca", "mc", "pt"];
+  const ORD_H = ["hd", "fc", "ey", "hr", "hrb", "ha", "he", "ea", "fa"];
+  const DRAW_ORDER = {
+    0: ["mcu", ...ORD_L, ...ORD_T, ...ORD_R, ...ORD_H, "mco"],
+    1: ["mcu", ...ORD_L, ...ORD_T, ...ORD_H, ...ORD_R, "mco"],
+    2: ["mcu", ...ORD_L, ...ORD_T, ...ORD_H, ...ORD_R, "mco"],
+    3: ["mcu", ...ORD_T, ...ORD_L, ...ORD_R, ...ORD_H, "mco"],
+    4: ["mcu", ...ORD_R, ...ORD_T, ...ORD_H, ...ORD_L, "mco"],
+    5: ["mcu", ...ORD_R, ...ORD_T, ...ORD_H, ...ORD_L, "mco"],
+    6: ["mcu", ...ORD_R, ...ORD_T, ...ORD_L, ...ORD_H, "mco"],
+    7: ["mcu", ...ORD_T, ...ORD_L, ...ORD_R, ...ORD_H, "mco"],
+  };
+
+  const WLK_HEAD_DY = [0, 1, 0, 1];
+  const LAY_GESTURE_MAP = {
+    std: "lay",
+    sml: "lsm",
+    sad: "lsa",
+    agr: "lag",
+    srp: "lsr",
+    eyb: "ley",
+    spk: "lsp",
+  };
+
+  function gcd(a, b) { return b ? gcd(b, a % b) : a; }
+  function lcm(a, b) { return (a * b) / gcd(a, b); }
+
+  function getAnimationFrameCount(cfg) {
+    let count = 1;
+    if (cfg.action === "wlk") count = lcm(count, 4);
+    if (cfg.wave) count = lcm(count, 2);
+    if (cfg.gesture === "spk") count = lcm(count, 2);
+    if (cfg.drink > 0) count = lcm(count, 2);
+    return count;
+  }
+
+  function parseFigureString(fig) {
+    const out = {};
+    if (!fig) return out;
+    for (const chunk of String(fig).trim().split(".")) {
+      const segs = chunk.split("-");
+      if (segs.length < 2) continue;
+      const type = segs[0].trim();
+      const setId = parseInt(segs[1], 10);
+      if (!type || !Number.isFinite(setId)) continue;
+      const colors = [];
+      for (let i = 2; i < segs.length; i++) {
+        const cid = parseInt(segs[i], 10);
+        if (Number.isFinite(cid)) colors.push(cid);
+      }
+      out[type] = { id: setId, colors };
+    }
+    return out;
+  }
+
+  function stringifyFigure(parts) {
+    const order = ["hd", "hr", "ch", "lg", "sh", "ha", "he", "ea", "fa", "ca", "cc", "cp", "wa", "mc", "pt"];
+    const keys = Object.keys(parts).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia === -1 && ib === -1) return a.localeCompare(b);
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
+    return keys
+      .filter((t) => parts[t] && Number.isFinite(parts[t].id))
+      .map((t) => {
+        const p = parts[t];
+        const cols = (p.colors || []).filter((c) => Number.isFinite(c));
+        return [t, p.id, ...cols].join("-");
+      })
+      .join(".");
+  }
+
+  /* ------------------------------------------------------------------------
+   * Ana Motor Fabrika Fonksiyonu
+   * ------------------------------------------------------------------------ */
+  async function createEngine(avatarData) {
+    const clientUrl = avatarData.clientUrl || "https://images.habbo.com/gordon/flash-assets-PRODUCTION-202612171713-18176249/";
+    const palettes = avatarData.palettes || {};
+    const settypes = avatarData.settypes || {};
+
+    const colorHexMap = new Map();
+    for (const [pid, list] of Object.entries(palettes)) {
+      const m = new Map();
+      for (const c of list) m.set(c.id, c.hex);
+      colorHexMap.set(String(pid), m);
+    }
+
+    const setByTypeAndId = new Map();
+    for (const [stype, info] of Object.entries(settypes)) {
+      const m = new Map();
+      for (const s of info.sets || []) m.set(s.id, s);
+      setByTypeAndId.set(stype, m);
+    }
+
+    let libsObj = avatarData.map || null;
+    if (!libsObj) libsObj = await idbGet(mapDbPromise, MAP_IDB_STORE, clientUrl);
+    if (!libsObj) {
+      const xmlBuf = await fetchWithTimeout(clientUrl + "figuremap.xml", 15000);
+      libsObj = parseFiguremapXml(textDecoder.decode(xmlBuf));
+      idbPut(mapDbPromise, MAP_IDB_STORE, clientUrl, libsObj);
+    }
+    const partToLib = buildPartToLib(libsObj);
+
+    function getColorHex(stype, colorId) {
+      const st = settypes[stype];
+      if (!st) return null;
+      const m = colorHexMap.get(String(st.palette));
+      if (!m) return null;
+      if (colorId != null && m.has(Number(colorId))) return m.get(Number(colorId));
+      const first = (palettes[st.palette] || [])[0];
+      return first ? first.hex : null;
+    }
+
+    function resolveSetFallbackLib(setType, setObj) {
+      for (const p of (setObj && setObj.p) || []) {
+        const lid = partToLib.get(`${p[0]}:${p[1]}`) || partToLib.get(`${setType}:${p[1]}`);
+        if (lid) return lid;
+      }
+      return null;
+    }
+
+    function getPartLibId(ptype, pid, setType, fallbackLib) {
+      const direct = partToLib.get(`${ptype}:${pid}`);
+      if (direct) return direct;
+      if (ptype === "hrb") {
+        const hr = partToLib.get(`hr:${pid}`);
+        if (hr) return hr;
+      }
+      if (setType) {
+        const bySet = partToLib.get(`${setType}:${pid}`);
+        if (bySet) return bySet;
+      }
+      if (fallbackLib) return fallbackLib;
+      if (ptype === "ri" || ptype === "li") return "hh_human_item";
+      if (["bd", "hd", "fc", "ey", "lh", "rh", "ls", "rs"].includes(ptype) && pid <= 3) {
+        return "hh_human_body";
+      }
+      return null;
+    }
+
+    function hasAssetKey(lib, name) {
+      return Boolean(lib && (lib.assets.has(name) || lib.aliases.has(name)));
+    }
+
+    function countAssetFrames(lib, action, ptype, pid, dir) {
+      if (!lib) return 1;
+      let prefix = `h_${action}_${ptype}_${pid}_${dir}_`;
+      if (!hasAssetKey(lib, prefix + "0")) {
+        prefix = `h_std_${ptype}_${pid}_${dir}_`;
+        if (!hasAssetKey(lib, prefix + "0")) return 1;
+      }
+      let n = 0;
+      while (n < 32 && hasAssetKey(lib, prefix + n)) n++;
+      return Math.max(1, n);
+    }
+
+    async function getAsset(lib, action, ptype, pid, dir, frame) {
+      const tryNames = [
+        `h_${action}_${ptype}_${pid}_${dir}_${frame}`,
+        `h_${action}_${ptype}_${pid}_${dir}_0`,
+        `h_std_${ptype}_${pid}_${dir}_${frame}`,
+        `h_std_${ptype}_${pid}_${dir}_0`,
+      ];
+      for (const name of tryNames) {
+        const found = await resolveAsset(lib, name);
+        if (found) return found;
+      }
+      if (ptype === "ri") {
+        for (const act of ["crr", "drk", "std"]) {
+          const found = (await resolveAsset(lib, `h_${act}_ri_${pid}_${dir}_0`)) || (await resolveAsset(lib, `h_${act}_ri_${pid}_2_0`));
+          if (found) return found;
+        }
+      }
+      if (ptype === "li") {
+        const found = (await resolveAsset(lib, `h_sig_li_${pid}_${dir}_0`)) || (await resolveAsset(lib, `h_sig_li_${pid}_2_0`));
+        if (found) return found;
+      }
+      return null;
+    }
+
+    /* ----------------------------------------------------------------------
+     * Tam avatar çizimi
+     * ---------------------------------------------------------------------- */
+    async function renderFrame(cfg, targetFrame = 0) {
+      const parts = typeof cfg.figure === "string" ? parseFigureString(cfg.figure) : cfg.figure || {};
+      const dir = ((Number(cfg.dir) || 0) % 8 + 8) % 8;
+      const headDir = cfg.headDir != null ? ((Number(cfg.headDir) || 0) % 8 + 8) % 8 : dir;
+      const action = cfg.action || "std";
+      const gesture = cfg.gesture || "std";
+      const wave = Boolean(cfg.wave);
+      const carry = Number(cfg.carry) || 0;
+      const drink = Number(cfg.drink) || 0;
+      const sign = cfg.sign != null && cfg.sign !== "" && Number(cfg.sign) >= 0 ? Number(cfg.sign) : -1;
+      const headOnly = Boolean(cfg.headOnly);
+      const scale = Math.max(1, Math.min(4, Math.round(Number(cfg.scale) || 1)));
+
+      const activeParts = [];
+      const hiddenTypes = new Set();
+
+      for (const [stype, sel] of Object.entries(parts)) {
+        const setMap = setByTypeAndId.get(stype);
+        if (!setMap) continue;
+        const setObj = setMap.get(Number(sel.id));
+        if (!setObj) continue;
+        if (Array.isArray(setObj.h)) {
+          for (const ht of setObj.h) hiddenTypes.add(ht);
+        }
+        const c1 = sel.colors && sel.colors[0] != null ? sel.colors[0] : null;
+        const c2 = sel.colors && sel.colors[1] != null ? sel.colors[1] : c1;
+        const hex1 = getColorHex(stype, c1);
+        const hex2 = getColorHex(stype, c2);
+        const fallbackLib = resolveSetFallbackLib(stype, setObj);
+        for (const p of setObj.p || []) {
+          const [ptype, pid, colorable, colorindex, index] = p;
+          const colorHex = colorable ? (colorindex === 2 ? hex2 : hex1) : null;
+          activeParts.push({
+            setType: stype,
+            fallbackLib,
+            type: ptype,
+            id: pid,
+            colorable: Boolean(colorable),
+            colorHex,
+            index: Number(index) || 0,
+          });
+        }
+      }
+
+      if (!headOnly && action !== "lay" && (carry > 0 || drink > 0)) {
+        activeParts.push({ setType: "ri", type: "ri", id: drink > 0 ? drink : carry, colorable: false, colorHex: null, index: 0 });
+      }
+      if (!headOnly && action !== "lay" && sign >= 0) {
+        activeParts.push({ setType: "li", type: "li", id: sign, colorable: false, colorHex: null, index: 0 });
+      }
+
+      const libIds = new Set();
+      for (const ap of activeParts) {
+        if (headOnly && !HEAD_TYPES.has(ap.type)) continue;
+        if (hiddenTypes.has(ap.type) && ap.type !== "hd") continue;
+        const lid = getPartLibId(ap.type, ap.id, ap.setType, ap.fallbackLib);
+        if (lid) libIds.add(lid);
+      }
+
+      const loadedLibs = new Map();
+      await Promise.all(
+        Array.from(libIds).map(async (lid) => {
+          try {
+            loadedLibs.set(lid, await loadSwf(clientUrl, lid));
+          } catch {}
+        })
+      );
+
+      const isLay = action === "lay";
+      const effBaseDir = isLay ? (dir >= 4 && dir <= 6 ? 4 : 2) : dir;
+      const HABBO_W = 64;
+      const FLIP_W = isLay ? 36 : 67;
+      const BASE_W = isLay ? 160 : 96;
+      const BASE_H = 128;
+      const padX = isLay ? 64 : (BASE_W - HABBO_W) / 2;
+      const originX = padX + HABBO_W / 2;
+      const originY = 112;
+
+      const baseCanvas = createCanvas(BASE_W, BASE_H);
+      const ctx = baseCanvas.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+
+      const drawOrder = DRAW_ORDER[effBaseDir] || DRAW_ORDER[2];
+      const byType = new Map();
+      for (const ap of activeParts) {
+        if (headOnly && !HEAD_TYPES.has(ap.type)) continue;
+        if (hiddenTypes.has(ap.type) && ap.type !== "hd") continue;
+        if (!byType.has(ap.type)) byType.set(ap.type, []);
+        byType.get(ap.type).push(ap);
+      }
+      for (const arr of byType.values()) arr.sort((a, b) => a.index - b.index);
+
+      const isSit = action === "sit";
+      const walkBobY = action === "wlk" ? WLK_HEAD_DY[targetFrame % 4] : 0;
+      let totalFrames = getAnimationFrameCount(cfg);
+
+      for (const slotType of drawOrder) {
+        const list = byType.get(slotType);
+        if (!list || !list.length) continue;
+
+        const isHead = HEAD_TYPES.has(slotType);
+        const effDir = isLay ? effBaseDir : (isHead ? headDir : dir);
+        const flipBody = effDir === 4 || effDir === 5 || effDir === 6;
+        const assetDir = flipBody ? 6 - effDir : effDir;
+
+        let partAction = action;
+        let partFrame = 0;
+
+        if (isHead) {
+          if (slotType === "fc") {
+            const gKey = gesture === "eyb" ? "std" : gesture;
+            partAction = isLay ? (LAY_GESTURE_MAP[gKey] || "lay") : gKey;
+            partFrame = gesture === "spk" ? targetFrame % 2 : 0;
+          } else if (slotType === "ey") {
+            const eyeAct = gesture === "agr" || gesture === "srp" || gesture === "eyb" ? gesture : "std";
+            partAction = isLay ? (LAY_GESTURE_MAP[eyeAct] || "lay") : eyeAct;
+          } else {
+            partAction = isLay ? "lay" : "std";
+          }
+        } else if (slotType === "ri") {
+          partAction = drink > 0 ? "drk" : "crr";
+          partFrame = drink > 0 ? targetFrame % 2 : 0;
+        } else if (slotType === "li") {
+          partAction = "sig";
+        } else if (LEFT_ARM_TYPES.has(slotType)) {
+          if (wave) { partAction = "wav"; partFrame = targetFrame % 2; }
+          else if (sign >= 0 && !isLay) partAction = "sig";
+          else if (action === "wlk") { partAction = "wlk"; partFrame = targetFrame % 4; }
+          else partAction = isLay ? "lay" : (isSit ? "sit" : "std");
+        } else if (RIGHT_ARM_TYPES.has(slotType)) {
+          if (drink > 0 && !isLay) { partAction = "drk"; partFrame = targetFrame % 2; }
+          else if (carry > 0 && !isLay) partAction = "crr";
+          else if (action === "wlk") { partAction = "wlk"; partFrame = targetFrame % 4; }
+          else partAction = isLay ? "lay" : (isSit ? "sit" : "std");
+        } else if (BODY_TYPES.has(slotType)) {
+          if (action === "wlk") { partAction = "wlk"; partFrame = targetFrame % 4; }
+          else if (isSit) partAction = "sit";
+          else if (isLay) partAction = "lay";
+          else partAction = "std";
+        }
+
+        const assetPartType = flipBody && FLIP_PART_MAP[slotType] ? FLIP_PART_MAP[slotType] : slotType;
+
+        for (const ap of list) {
+          const lid = getPartLibId(ap.type, ap.id, ap.setType, ap.fallbackLib);
+          const lib = lid ? loadedLibs.get(lid) : null;
+          if (!lib) continue;
+          const availFrames = countAssetFrames(lib, partAction, assetPartType, ap.id, assetDir);
+          const altFrames = availFrames <= 1 && assetPartType !== ap.type ? countAssetFrames(lib, partAction, ap.type, ap.id, assetDir) : 1;
+          const fc = Math.max(availFrames, altFrames);
+          if (fc > 1) totalFrames = Math.min(64, lcm(totalFrames, fc));
+          const effFrame = fc > 1 ? targetFrame % fc : partFrame;
+          const asset =
+            (await getAsset(lib, partAction, assetPartType, ap.id, assetDir, effFrame)) ||
+            (assetPartType !== ap.type ? await getAsset(lib, partAction, ap.type, ap.id, assetDir, effFrame) : null);
+          if (!asset) continue;
+
+          const src =
+            ap.colorable && ap.colorHex && !NO_TINT_TYPES.has(ap.type)
+              ? getTintedCanvas(asset.canvas, ap.colorHex)
+              : asset.canvas;
+
+          const sw = src.width;
+          const sh = src.height;
+          const doFlipH = flipBody !== asset.fliph;
+          const doFlipV = Boolean(asset.flipv);
+
+          let extraY = 0;
+          if (action === "wlk" && isHead) extraY += walkBobY;
+
+          const dx = doFlipH ? padX + FLIP_W - sw + asset.ox : padX - asset.ox;
+          const dy = originY - asset.oy + extraY;
+
+          ctx.save();
+          if (doFlipH || doFlipV) {
+            ctx.translate(doFlipH ? dx + sw : dx, doFlipV ? dy + sh : dy);
+            ctx.scale(doFlipH ? -1 : 1, doFlipV ? -1 : 1);
+            ctx.drawImage(src, 0, 0);
+          } else {
+            ctx.drawImage(src, dx, dy);
+          }
+          ctx.restore();
+        }
+      }
+
+      if (scale === 1) return { canvas: baseCanvas, originX, originY, totalFrames };
+      const scaled = createCanvas(BASE_W * scale, BASE_H * scale);
+      const sCtx = scaled.getContext("2d");
+      sCtx.imageSmoothingEnabled = false;
+      sCtx.drawImage(baseCanvas, 0, 0, scaled.width, scaled.height);
+      return { canvas: scaled, originX: originX * scale, originY: originY * scale, totalFrames };
+    }
+
+    function trimCanvas(canvas, pad = 2) {
+      if (window.SwfViewer && typeof window.SwfViewer.trimCanvasTransparent === "function") {
+        return window.SwfViewer.trimCanvasTransparent(canvas, pad);
+      }
+      return { canvas, width: canvas.width, height: canvas.height };
+    }
+
+    async function exportPngBlob(cfg, frame = 0) {
+      const { canvas } = await renderFrame(cfg, frame);
+      const trimmed = trimCanvas(canvas, 2);
+      return new Promise((resolve, reject) => {
+        trimmed.canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("PNG oluşturulamadı."));
+        }, "image/png");
+      });
+    }
+
+    async function exportApngBlob(cfg) {
+      const first = await renderFrame(cfg, 0);
+      const count = Math.max(getAnimationFrameCount(cfg), first.totalFrames || 1);
+      if (count <= 1) return exportPngBlob(cfg, 0);
+      const rendered = [first.canvas];
+      for (let f = 1; f < count; f++) rendered.push((await renderFrame(cfg, f)).canvas);
+      const w = rendered[0].width;
+      const h = rendered[0].height;
+      let minX = w, minY = h, maxX = -1, maxY = -1;
+      for (const c of rendered) {
+        const data = c.getContext("2d").getImageData(0, 0, w, h).data;
+        for (let y = 0; y < h; y++) {
+          const row = y * w * 4;
+          for (let x = 0; x < w; x++) {
+            if (data[row + x * 4 + 3] > 0) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+      }
+      const pad = 2;
+      if (maxX < minX) return exportPngBlob(cfg, 0);
+      const cx = Math.max(0, minX - pad);
+      const cy = Math.max(0, minY - pad);
+      const cw = Math.min(w - cx, maxX - minX + 1 + pad * 2);
+      const ch = Math.min(h - cy, maxY - minY + 1 + pad * 2);
+      const delayMs = cfg.action === "wlk" || cfg.wave || count >= 4 ? 83 : 100;
+      const frames = rendered.map((c) => {
+        const tmp = createCanvas(cw, ch);
+        const tCtx = tmp.getContext("2d");
+        tCtx.imageSmoothingEnabled = false;
+        tCtx.drawImage(c, cx, cy, cw, ch, 0, 0, cw, ch);
+        return { rgba: tCtx.getImageData(0, 0, cw, ch).data, delayMs };
+      });
+      return window.SwfViewer.encodeApng(frames, cw, ch);
+    }
+
+    /* ----------------------------------------------------------------------
+     * Seviye 1 + 2 Hibrit Gardırop Kutucuk Yükleyici
+     * (Önce tek WebP atlasından anında çizer; yoksa lazy SWF + renksiz önbellek)
+     * ---------------------------------------------------------------------- */
+    const rawThumbCache = new Map(); // key (renksiz!) -> Image/Canvas
+
+    async function renderPartCellLayers(setType, setObj) {
+      const partList = (setObj.p || []).slice().sort((a, b) => (a[4] || 0) - (b[4] || 0));
+      const fallbackLib = resolveSetFallbackLib(setType, setObj);
+      const libIds = new Set();
+      for (const p of partList) {
+        if (setType === "hd" && !HEAD_TYPES.has(p[0])) continue;
+        const lid = getPartLibId(p[0], p[1], setType, fallbackLib);
+        if (lid) libIds.add(lid);
+      }
+      const libs = new Map();
+      await Promise.all(
+        Array.from(libIds).map(async (lid) => {
+          try { libs.set(lid, await loadSwf(clientUrl, lid)); } catch {}
+        })
+      );
+
+      const W = 96;
+      const H = 128;
+      const padX = (W - 64) / 2;
+      const originY = 112;
+      const combined = createCanvas(W, H);
+      const cCtx = combined.getContext("2d");
+      cCtx.imageSmoothingEnabled = false;
+      const runs = [];
+
+      const order = DRAW_ORDER[2];
+      const byType = new Map();
+      for (const p of partList) {
+        if (setType === "hd" && !HEAD_TYPES.has(p[0])) continue;
+        if (!byType.has(p[0])) byType.set(p[0], []);
+        byType.get(p[0]).push(p);
+      }
+
+      for (const ptype of order) {
+        const group = byType.get(ptype);
+        if (!group) continue;
+        for (const p of group) {
+          const [type, pid, colorable, colorindex] = p;
+          const lid = getPartLibId(type, pid, setType, fallbackLib);
+          const lib = lid ? libs.get(lid) : null;
+          if (!lib) continue;
+          const asset = await getAsset(lib, "std", type, pid, 2, 0) || await getAsset(lib, "std", type, pid, 3, 0);
+          if (!asset) continue;
+          const src = asset.canvas;
+          const dx = asset.fliph ? padX + 64 - src.width + asset.ox : padX - asset.ox;
+          const dy = originY - asset.oy;
+          const drawOn = (tCtx) => {
+            tCtx.save();
+            if (asset.fliph) {
+              tCtx.translate(dx + src.width, dy);
+              tCtx.scale(-1, 1);
+              tCtx.drawImage(src, 0, 0);
+            } else {
+              tCtx.drawImage(src, dx, dy);
+            }
+            tCtx.restore();
+          };
+          drawOn(cCtx);
+          const ch = (!colorable || NO_TINT_TYPES.has(type)) ? 0 : (colorindex === 2 ? 2 : 1);
+          if (runs.length && runs[runs.length - 1].ch === ch) {
+            runs[runs.length - 1].draws.push(drawOn);
+          } else {
+            runs.push({ ch, draws: [drawOn] });
+          }
+        }
+      }
+      if (!runs.length) return null;
+
+      const trimmed = trimCanvas(combined, 1);
+      const cw = trimmed.width;
+      const chH = trimmed.height;
+      const cropX = trimmed.cropX || 0;
+      const cropY = trimmed.cropY || 0;
+      const maxInner = ATLAS_CELL - 2;
+      let dw = cw, dh = chH;
+      if (cw > maxInner || chH > maxInner) {
+        const s = Math.min(maxInner / cw, maxInner / chH);
+        dw = Math.max(1, Math.round(cw * s));
+        dh = Math.max(1, Math.round(chH * s));
+      }
+      const px = Math.floor((ATLAS_CELL - dw) / 2);
+      const py = Math.floor((ATLAS_CELL - dh) / 2);
+
+      if (runs.length === 1) {
+        const cell = createCanvas(ATLAS_CELL, ATLAS_CELL);
+        const lCtx = cell.getContext("2d");
+        lCtx.imageSmoothingEnabled = false;
+        lCtx.drawImage(trimmed.canvas, 0, 0, cw, chH, px, py, dw, dh);
+        return [{ ch: runs[0].ch, src: cell }];
+      }
+
+      const out = [];
+      for (const run of runs) {
+        const full = createCanvas(W, H);
+        const fCtx = full.getContext("2d");
+        fCtx.imageSmoothingEnabled = false;
+        for (const fn of run.draws) fn(fCtx);
+        const cell = createCanvas(ATLAS_CELL, ATLAS_CELL);
+        const lCtx = cell.getContext("2d");
+        lCtx.imageSmoothingEnabled = false;
+        lCtx.drawImage(full, cropX, cropY, cw, chH, px, py, dw, dh);
+        out.push({ ch: run.ch, src: cell });
+      }
+      return out.length ? out : null;
+    }
+
+    function createThumbLoader() {
+      let observer = null;
+      let gen = 0;
+      const liveJobs = new Map();
+      const pending = [];
+      const tileMeta = new WeakMap(); // button el -> { canvas, layers }
+      const liveTiles = new Set();
+      let running = 0;
+
+      function pump(myGen) {
+        while (running < MAX_CONCURRENT && pending.length) {
+          const item = pending.shift();
+          if (!item || myGen !== gen || !item.el.isConnected) continue;
+          running++;
+          item
+            .run()
+            .catch(() => {})
+            .finally(() => {
+              running--;
+              pump(gen);
+            });
+        }
+      }
+
+      function applyLayers(el, canvas, layers, hex1, hex2) {
+        tileMeta.set(el, { canvas, layers });
+        liveTiles.add(el);
+        drawLayeredTileToCanvas(canvas, layers, hex1, hex2);
+        el.classList.remove("is-loading");
+      }
+
+      function recolorAll(hex1, hex2) {
+        for (const el of liveTiles) {
+          if (!el.isConnected) {
+            liveTiles.delete(el);
+            continue;
+          }
+          const m = tileMeta.get(el);
+          if (!m) continue;
+          drawLayeredTileToCanvas(m.canvas, m.layers, hex1, hex2);
+        }
+      }
+
+      function prepareCategory(catKey, items, hex1, hex2) {
+        const myGen = gen;
+        loadAtlasIndex().then(async (idx) => {
+          if (!idx || myGen !== gen) return;
+          const posMap = idx.posMaps[catKey];
+          if (!posMap) return;
+          const img = await loadAtlasImage(catKey, idx.v);
+          if (!img || myGen !== gen) return;
+          const cell = idx.cell;
+          const cols = idx.cols;
+          for (const it of items) {
+            const pairList = posMap.get(it.setObj.id);
+            if (!pairList || !pairList.length) continue;
+            const layers = pairList.map((pr) => ({
+              src: img,
+              sx: (pr.slot % cols) * cell,
+              sy: Math.floor(pr.slot / cols) * cell,
+              sw: cell,
+              sh: cell,
+              ch: it.setObj.col ? pr.ch : 0,
+            }));
+            applyLayers(it.el, it.canvas, layers, hex1, hex2);
+          }
+        });
+
+        loadAtlasIndex().then(async (idx) => {
+          if (myGen !== gen) return;
+          const posMap = idx && idx.posMaps[catKey];
+          const missing = items.filter((it) => !posMap || !posMap.has(it.setObj.id));
+          if (!missing.length) return;
+
+          const missingKeys = [];
+          const needIdb = [];
+          for (const it of missing) {
+            const k = `${clientUrl}|${catKey}:${it.setObj.id}`;
+            if (rawThumbCache.has(k)) {
+              const cachedLayers = rawThumbCache.get(k);
+              applyLayers(
+                it.el,
+                it.canvas,
+                cachedLayers.map((cl) => ({ src: cl.src, sx: 0, sy: 0, sw: ATLAS_CELL, sh: ATLAS_CELL, ch: it.setObj.col ? cl.ch : 0 })),
+                hex1,
+                hex2
+              );
+            } else {
+              missingKeys.push(k);
+              needIdb.push({ ...it, key: k });
+            }
+          }
+          if (!needIdb.length) return;
+
+          const idbHits = await idbGetMany(thumbDbPromise, THUMB_IDB_STORE, missingKeys);
+          if (myGen !== gen) return;
+
+          if (!observer) {
+            observer = new IntersectionObserver(
+              (entries) => {
+                if (myGen !== gen) return;
+                for (const entry of entries) {
+                  if (!entry.isIntersecting) continue;
+                  const el = entry.target;
+                  observer.unobserve(el);
+                  const job = liveJobs.get(el);
+                  if (job) {
+                    liveJobs.delete(el);
+                    pending.push(job);
+                  }
+                }
+                pump(myGen);
+              },
+              { rootMargin: "320px 0px" }
+            );
+          }
+
+          for (const it of needIdb) {
+            const rec = idbHits.get(it.key);
+            if (Array.isArray(rec) && rec.length) {
+              Promise.all(rec.map(async (r) => ({ ch: r.ch, src: await createImageBitmap(r.blob) })))
+                .then((loaded) => {
+                  if (myGen !== gen) return;
+                  rawThumbCache.set(it.key, loaded);
+                  applyLayers(
+                    it.el,
+                    it.canvas,
+                    loaded.map((cl) => ({ src: cl.src, sx: 0, sy: 0, sw: ATLAS_CELL, sh: ATLAS_CELL, ch: it.setObj.col ? cl.ch : 0 })),
+                    hex1,
+                    hex2
+                  );
+                })
+                .catch(() => {});
+              continue;
+            }
+            it.el.classList.add("is-loading");
+            const job = {
+              el: it.el,
+              run: async () => {
+                if (myGen !== gen) return;
+                const built = await renderPartCellLayers(catKey, it.setObj);
+                if (myGen !== gen) return;
+                if (!built || !built.length) {
+                  it.el.classList.remove("is-loading");
+                  it.el.classList.add("is-empty");
+                  return;
+                }
+                if (rawThumbCache.size > 1200) {
+                  const first = rawThumbCache.keys().next().value;
+                  rawThumbCache.delete(first);
+                }
+                rawThumbCache.set(it.key, built);
+                applyLayers(
+                  it.el,
+                  it.canvas,
+                  built.map((cl) => ({ src: cl.src, sx: 0, sy: 0, sw: ATLAS_CELL, sh: ATLAS_CELL, ch: it.setObj.col ? cl.ch : 0 })),
+                  hex1,
+                  hex2
+                );
+                Promise.all(
+                  built.map((cl) => new Promise((res) => cl.src.toBlob((b) => res(b ? { ch: cl.ch, blob: b } : null), "image/png")))
+                ).then((blobs) => {
+                  const valid = blobs.filter(Boolean);
+                  if (valid.length === built.length) idbPut(thumbDbPromise, THUMB_IDB_STORE, it.key, valid);
+                });
+              },
+            };
+            liveJobs.set(it.el, job);
+            observer.observe(it.el);
+          }
+        });
+      }
+
+      function reset() {
+        gen++;
+        if (observer) {
+          observer.disconnect();
+          observer = null;
+        }
+        liveJobs.clear();
+        pending.length = 0;
+        liveTiles.clear();
+      }
+
+      return { prepareCategory, recolorAll, reset };
+    }
+
+    return {
+      clientUrl,
+      palettes,
+      settypes,
+      setByTypeAndId,
+      getColorHex,
+      getAnimationFrameCount,
+      renderFrame,
+      exportPngBlob,
+      exportApngBlob,
+      createThumbLoader,
+    };
+  }
+
+  return {
+    createEngine,
+    parseFigureString,
+    stringifyFigure,
+    getAnimationFrameCount,
+  };
+})();
