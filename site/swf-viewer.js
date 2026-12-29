@@ -740,6 +740,27 @@ window.SwfViewer = (() => {
       }
     }
     const layerTags = Array.from(layerTagSet);
+    const layerMeta = [];
+    for (let i = 0; i < layerCount; i++) {
+      const base = byNumericId(baseLayers, i);
+      let tag = base ? (base.getAttribute("tag") || "").trim() : "";
+      let ink = base ? (base.getAttribute("ink") || "").trim() : "";
+      let alpha = base && base.hasAttribute("alpha") ? numAttr(base, "alpha", 255) : 255;
+      for (const dEl of dirEls) {
+        const ov = byNumericId(directChildren(dEl, "layer"), i);
+        if (!ov) continue;
+        if (!tag && ov.getAttribute("tag")) tag = ov.getAttribute("tag").trim();
+        if (!ink && ov.getAttribute("ink")) ink = ov.getAttribute("ink").trim();
+        if (alpha === 255 && ov.hasAttribute("alpha")) alpha = numAttr(ov, "alpha", 255);
+      }
+      layerMeta.push({
+        index: i,
+        letter: String.fromCharCode(97 + i),
+        tag,
+        ink: ink.toUpperCase(),
+        alpha: Math.max(0, Math.min(255, alpha)),
+      });
+    }
     const objEl = queryAll("object[visualization]")[0];
     const visType = objEl ? (objEl.getAttribute("visualization") || "").trim() : "";
     const isResolutionBadge =
@@ -901,6 +922,7 @@ window.SwfViewer = (() => {
       }
 
       for (let i = 0; i < layerCount; i++) {
+        if (opts && opts.hiddenLayers && opts.hiddenLayers.has(i)) continue;
         const letter = String.fromCharCode(97 + i);
         const base = byNumericId(baseLayers, i);
         const over = byNumericId(dirOverrides, i);
@@ -1106,6 +1128,7 @@ window.SwfViewer = (() => {
       transitions,
       colorsById,
       layerTags,
+      layerMeta,
       specialTags,
       particleSystems: particleSystems.size ? particleSystems : null,
       findTransition,
@@ -1429,6 +1452,58 @@ window.SwfViewer = (() => {
     }
 
     return encodeApng(encodedFrames, w, h);
+  }
+
+  async function exportCollageBlob(entries, options = {}) {
+    const rendered = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (!e || !e.scene) continue;
+      const raw = renderSceneCropped(e.scene, e.frameIndex || 0, 2);
+      const t = trimCanvasTransparent(raw.canvas, 1);
+      if (t.width > 0 && t.height > 0) rendered.push(t);
+    }
+    if (!rendered.length) throw new Error("Dışa aktarılacak sahne yok.");
+    if (rendered.length === 1) {
+      return exportSceneBlob(entries.find((e) => e && e.scene).scene, { animated: false, currentFrame: 0 });
+    }
+    const maxCols = Math.max(1, options.maxCols || 6);
+    const cols = Math.min(rendered.length, maxCols);
+    const rows = Math.ceil(rendered.length / cols);
+    const gap = 12;
+    const pad = 12;
+    let cellW = 0;
+    let cellH = 0;
+    for (const r of rendered) {
+      if (r.width > cellW) cellW = r.width;
+      if (r.height > cellH) cellH = r.height;
+    }
+    const outW = pad * 2 + cols * cellW + (cols - 1) * gap;
+    const outH = pad * 2 + rows * cellH + (rows - 1) * gap;
+    const out = createCanvas(outW, outH);
+    const ctx = out.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, outW, outH);
+    for (let i = 0; i < rendered.length; i++) {
+      const r = rendered[i];
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const dx = pad + col * (cellW + gap) + Math.round((cellW - r.width) / 2);
+      const dy = pad + row * (cellH + gap) + (cellH - r.height);
+      ctx.drawImage(r.canvas, dx, dy);
+    }
+    if (typeof out.toBlob === "function") {
+      const blob = await new Promise((resolve) => {
+        try {
+          out.toBlob((b) => resolve(b || null), "image/png");
+        } catch {
+          resolve(null);
+        }
+      });
+      if (blob) return blob;
+    }
+    const rgba = ctx.getImageData(0, 0, outW, outH).data;
+    return encodeApng([{ rgba, delayMs: 100 }], outW, outH);
   }
 
   function drawIsometricGrid(ctx, targetW, targetH, ox, oy, totalScale, lineColor) {
@@ -2334,6 +2409,7 @@ window.SwfViewer = (() => {
         let showShadow = true;
         const tagColors = {};
         const tagFrames = {};
+        const hiddenLayers = new Set();
         let badgeImage = null;
         let showWiredEmblem = false;
         let badgeSeq = 0;
@@ -2343,6 +2419,7 @@ window.SwfViewer = (() => {
             includeShadow: showShadow,
             tagColors,
             tagFrames,
+            hiddenLayers,
             badgeImage,
             showWiredEmblem,
           };
@@ -2365,6 +2442,7 @@ window.SwfViewer = (() => {
         let scene = null;
         let particleRunner = null;
         let particleSkipLayer = null;
+        let syncLayerRows = null;
         const stateButtons = [];
         let compactStatesMode = false;
         let stateSelectEl = null;
@@ -2844,6 +2922,7 @@ window.SwfViewer = (() => {
           }
           updateControls();
           drawCurrent();
+          if (syncLayerRows) syncLayerRows();
           if (playing && scene.hasAnimation) startLoop();
           else stopLoop();
           return true;
@@ -2920,15 +2999,20 @@ window.SwfViewer = (() => {
           }
         }
 
+        function hasDlMenuOptions() {
+          return getTransitionPairs().length > 0 || directions.length > 1 || visibleStates.length > 1;
+        }
+
         function openDlMenu() {
           if (!dlMenu || typeof dlMenu.replaceChildren !== "function") return;
           const pairs = getTransitionPairs();
-          if (!pairs.length) {
+          if (!hasDlMenuOptions()) {
             doDirectDownload();
             return;
           }
           dlMenu.replaceChildren();
           const dir = directions[dirIdx];
+          const curState = visibleStates[stateIdx];
           const opts = getSceneOpts();
           const curAnimated = Boolean(playing && scene && scene.hasAnimation);
 
@@ -2944,6 +3028,35 @@ window.SwfViewer = (() => {
           addOpt(curAnimated ? "Şu anki durum (APNG)" : "Şu anki kare (PNG)", () => {
             doDirectDownload();
           });
+
+          if (directions.length > 1) {
+            addOpt(`Tüm yönler kolaj (${directions.length})`, () => {
+              runExport(async () => {
+                const list = directions.map((d) => ({
+                  scene: model.buildScene(d, curState, colorId, item.partcolors, opts),
+                  frameIndex: 0,
+                }));
+                return exportCollageBlob(list, { maxCols: 4 });
+              }, `s${curState}_all_dirs`);
+            });
+          }
+
+          if (visibleStates.length > 1) {
+            const cappedStates = visibleStates.slice(0, 24);
+            const lbl =
+              visibleStates.length > 24
+                ? `Durumlar kolaj (ilk 24/${visibleStates.length})`
+                : `Tüm durumlar kolaj (${visibleStates.length})`;
+            addOpt(lbl, () => {
+              runExport(async () => {
+                const list = cappedStates.map((s) => ({
+                  scene: model.buildScene(dir, s, colorId, item.partcolors, opts),
+                  frameIndex: 0,
+                }));
+                return exportCollageBlob(list, { maxCols: 6 });
+              }, `all_states`);
+            });
+          }
 
           const addedLoops = new Set();
           for (let i = 0; i < pairs.length; i++) {
@@ -3019,9 +3132,12 @@ window.SwfViewer = (() => {
           return;
         }
 
-        // Özel katman kontrolleri (COLOR1 / COLOR2 / BADGE / wired_emblem)
+        // Özel katman kontrolleri (Ayarlar: COLOR1/2, BADGE, wired_emblem, sayı/süre + Katmanlar: tüm katman aç/kapa)
         const sTags = model.specialTags || {};
-        if (extraBtn && extraPanel && sTags.any && typeof extraPanel.replaceChildren === "function") {
+        const layerMeta = Array.isArray(model.layerMeta) ? model.layerMeta : [];
+        const hasSettingsTab = Boolean(sTags.any);
+        const hasLayersTab = layerMeta.length > 1;
+        if (extraBtn && extraPanel && (hasSettingsTab || hasLayersTab) && typeof extraPanel.replaceChildren === "function") {
           extraPanel.replaceChildren();
           extraBtn.hidden = false;
           setBtnAttr(extraBtn, "aria-expanded", "false");
@@ -3040,6 +3156,42 @@ window.SwfViewer = (() => {
             rebuildScene(false);
           };
 
+          const settingsPane = document.createElement("div");
+          settingsPane.className = "ep-pane";
+          const layersPane = document.createElement("div");
+          layersPane.className = "ep-pane";
+
+          if (hasSettingsTab && hasLayersTab) {
+            const mainTabs = document.createElement("div");
+            mainTabs.className = "ep-tabs ep-main-tabs";
+            const tSet = document.createElement("button");
+            tSet.type = "button";
+            tSet.textContent = "Ayarlar";
+            const tLay = document.createElement("button");
+            tLay.type = "button";
+            tLay.textContent = `Katmanlar (${layerMeta.length})`;
+            const showPane = (which) => {
+              const isSet = which === "settings";
+              settingsPane.hidden = !isSet;
+              layersPane.hidden = isSet;
+              setBtnAttr(tSet, "aria-pressed", String(isSet));
+              setBtnAttr(tLay, "aria-pressed", String(!isSet));
+            };
+            tSet.onclick = () => showPane("settings");
+            tLay.onclick = () => showPane("layers");
+            mainTabs.append(tSet, tLay);
+            extraPanel.append(mainTabs, settingsPane, layersPane);
+            showPane("settings");
+          } else if (hasSettingsTab) {
+            extraPanel.append(settingsPane);
+          } else {
+            extraPanel.append(layersPane);
+          }
+
+          let syncWiredBtn = null;
+          let syncWiredLayerCb = null;
+
+          if (hasSettingsTab) {
           if (sTags.color1 || sTags.color2) {
             const sec = document.createElement("div");
             sec.className = "ep-sec";
@@ -3107,7 +3259,7 @@ window.SwfViewer = (() => {
 
             head.append(tabs, resetBtn);
             sec.append(head, grid);
-            extraPanel.append(sec);
+            settingsPane.append(sec);
             renderPalette();
           }
 
@@ -3210,7 +3362,7 @@ window.SwfViewer = (() => {
 
             row.append(inp, goBtn, clrBtn);
             sec.append(lbl, row, msg);
-            extraPanel.append(sec);
+            settingsPane.append(sec);
           }
 
           if (sTags.wiredEmblem) {
@@ -3224,7 +3376,9 @@ window.SwfViewer = (() => {
                 ? 'Wired "W" amblemi: Açık'
                 : 'Wired "W" amblemi: Gizli';
               setBtnAttr(tBtn, "aria-pressed", String(showWiredEmblem));
+              if (syncWiredLayerCb) syncWiredLayerCb();
             };
+            syncWiredBtn = syncEmblem;
             tBtn.onclick = () => {
               showWiredEmblem = !showWiredEmblem;
               syncEmblem();
@@ -3232,7 +3386,7 @@ window.SwfViewer = (() => {
             };
             syncEmblem();
             sec.append(tBtn);
-            extraPanel.append(sec);
+            settingsPane.append(sec);
           }
 
           const addDigitSection = (tags, title, labels, colonBeforeTag) => {
@@ -3297,7 +3451,7 @@ window.SwfViewer = (() => {
 
             head.append(lbl, resetBtn);
             sec.append(head, row);
-            extraPanel.append(sec);
+            settingsPane.append(sec);
           };
 
           addDigitSection(sTags.scoreTags, "Sayı (0–9)", {
@@ -3316,6 +3470,112 @@ window.SwfViewer = (() => {
             },
             "ten_seconds_sprite"
           );
+          }
+
+          if (hasLayersTab) {
+            const sec = document.createElement("div");
+            sec.className = "ep-sec";
+            const head = document.createElement("div");
+            head.className = "ep-head";
+            const titleEl = document.createElement("span");
+            titleEl.className = "ep-title";
+            titleEl.textContent = `Katmanlar (${layerMeta.length})`;
+            const resetBtn = document.createElement("button");
+            resetBtn.type = "button";
+            resetBtn.className = "ep-link";
+            resetBtn.textContent = "Sıfırla";
+            const listEl = document.createElement("div");
+            listEl.className = "ep-layers";
+            const cbs = [];
+
+            for (let i = 0; i < layerMeta.length; i++) {
+              const lm = layerMeta[i];
+              const row = document.createElement("label");
+              row.className = "ep-layer";
+              const cb = document.createElement("input");
+              cb.type = "checkbox";
+              const isWired = lm.tag === "wired_emblem";
+              cb.checked = isWired ? showWiredEmblem && !hiddenLayers.has(lm.index) : !hiddenLayers.has(lm.index);
+              const nameSpan = document.createElement("span");
+              nameSpan.className = "ep-layer-name";
+              nameSpan.textContent = lm.tag
+                ? `${lm.index + 1} · ${lm.tag}`
+                : `Katman ${lm.index + 1} (${lm.letter})`;
+              cb.onchange = () => {
+                if (isWired) {
+                  showWiredEmblem = cb.checked;
+                  if (cb.checked) hiddenLayers.delete(lm.index);
+                  if (syncWiredBtn) syncWiredBtn();
+                } else if (cb.checked) {
+                  hiddenLayers.delete(lm.index);
+                } else {
+                  hiddenLayers.add(lm.index);
+                }
+                applyExtraChange();
+                if (syncLayerRows) syncLayerRows();
+              };
+              if (isWired) {
+                syncWiredLayerCb = () => {
+                  cb.checked = showWiredEmblem && !hiddenLayers.has(lm.index);
+                };
+              }
+              row.append(cb, nameSpan);
+              const hints = [];
+              if (lm.ink === "ADD") hints.push("Işık");
+              if (lm.alpha < 255) hints.push("Saydam");
+              if (hints.length) {
+                const hEl = document.createElement("small");
+                hEl.className = "ep-layer-hint";
+                hEl.textContent = hints.join(" · ");
+                row.append(hEl);
+              }
+              cbs.push({ lm, cb, row, isWired });
+              listEl.append(row);
+            }
+
+            syncLayerRows = () => {
+              const dir = directions[dirIdx];
+              const stateId = activeTransition ? activeTransition.id : visibleStates[stateIdx];
+              const probe = model.buildScene(dir, stateId, colorId, item.partcolors, {
+                ...getSceneOpts(),
+                hiddenLayers: new Set(),
+                showWiredEmblem: true,
+              });
+              const activeIds = new Set();
+              if (probe && Array.isArray(probe.layers)) {
+                for (const l of probe.layers) {
+                  if (!l.isShadow && l.index >= 0) activeIds.add(l.index);
+                }
+              }
+              let activeCheckedCount = 0;
+              for (const entry of cbs) {
+                const isActive = activeIds.has(entry.lm.index);
+                entry.row.classList?.toggle?.("is-inactive", !isActive);
+                entry.row.title = isActive ? "" : "Bu durum/yönde çizilmiyor";
+                if (isActive && entry.cb.checked) activeCheckedCount++;
+              }
+              for (const entry of cbs) {
+                const isActive = activeIds.has(entry.lm.index);
+                entry.cb.disabled = isActive && entry.cb.checked && activeCheckedCount <= 1;
+              }
+            };
+
+            resetBtn.onclick = () => {
+              hiddenLayers.clear();
+              showWiredEmblem = false;
+              for (const entry of cbs) {
+                entry.cb.checked = entry.isWired ? false : true;
+              }
+              if (syncWiredBtn) syncWiredBtn();
+              applyExtraChange();
+              if (syncLayerRows) syncLayerRows();
+            };
+
+            syncLayerRows();
+            head.append(titleEl, resetBtn);
+            sec.append(head, listEl);
+            layersPane.append(sec);
+          }
         } else {
           if (extraBtn) extraBtn.hidden = true;
           if (extraPanel) extraPanel.hidden = true;
@@ -3528,7 +3788,7 @@ window.SwfViewer = (() => {
           downloadBtn.disabled = false;
           downloadBtn.onclick = (e) => {
             if (e && e.stopPropagation) e.stopPropagation();
-            if (dlMenu && getTransitionPairs().length > 0) {
+            if (dlMenu && hasDlMenuOptions()) {
               if (dlMenu.hidden) openDlMenu();
               else dlMenu.hidden = true;
             } else {

@@ -24,7 +24,12 @@ body{background:var(--bg);color:var(--text)}
 .stage-extra-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;display:block}
 .stage-extra-btn:hover,.stage-extra-btn[aria-expanded="true"]{background:var(--track);color:var(--accent);border-color:var(--accent)}
 .stage-extra-btn[hidden],.stage-extra-panel[hidden]{display:none!important}
-.stage-extra-panel{position:absolute;top:46px;right:10px;z-index:15;width:min(260px,calc(100% - 20px));max-height:calc(100% - 56px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);box-shadow:0 10px 28px #0005;display:flex;flex-direction:column;gap:9px}
+.stage-extra-panel{position:absolute;top:46px;right:10px;z-index:15;width:min(260px,calc(100% - 20px));max-height:calc(100% - 56px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--soft) 38%,transparent) transparent;padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);box-shadow:0 10px 28px #0005;display:flex;flex-direction:column;gap:9px;user-select:none;-webkit-user-select:none}
+.stage-extra-panel::-webkit-scrollbar,.rel-strip::-webkit-scrollbar{width:5px;height:5px}
+.stage-extra-panel::-webkit-scrollbar-track,.rel-strip::-webkit-scrollbar-track{background:transparent}
+.stage-extra-panel::-webkit-scrollbar-thumb,.rel-strip::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--soft) 38%,transparent);border-radius:999px}
+.stage-extra-panel::-webkit-scrollbar-thumb:hover,.rel-strip::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--soft) 62%,transparent)}
+.stage-extra-panel::-webkit-scrollbar-button,.rel-strip::-webkit-scrollbar-button{display:none;width:0;height:0}
 .ep-sec{display:flex;flex-direction:column;gap:6px}
 .ep-sec+.ep-sec{border-top:1px solid var(--line);padding-top:8px}
 .ep-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -37,7 +42,7 @@ body{background:var(--bg);color:var(--text)}
 .ep-sw[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:1px;z-index:1}
 .ep-title{font:600 11.5px/1.2 "Segoe UI",sans-serif;color:var(--soft)}
 .ep-row{display:flex;gap:4px;align-items:center}
-.ep-row input{flex:1;min-width:0;height:28px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);padding:0 7px;font:12px Consolas,"Cascadia Mono",monospace}
+.ep-row input{flex:1;min-width:0;height:28px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);padding:0 7px;font:12px Consolas,"Cascadia Mono",monospace;user-select:text;-webkit-user-select:text}
 .ep-row button,.ep-toggle{appearance:none;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);height:28px;min-height:0;padding:0 9px;font:600 11.5px/1 "Segoe UI",sans-serif;cursor:pointer}
 .ep-row .ep-clr{width:28px;padding:0;flex:none}
 .ep-toggle{width:100%;text-align:center}
@@ -47,6 +52,26 @@ body{background:var(--bg);color:var(--text)}
 .ep-digit{flex:1;min-width:0;height:28px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:600 13px/1 Consolas,"Cascadia Mono",monospace;text-align:center;cursor:pointer;padding:0 2px}
 .ep-digit:hover,.ep-digit:focus-visible{border-color:var(--accent);outline:none}
 .ep-colon{font:700 14px/1 Consolas,"Cascadia Mono",monospace;color:var(--soft);user-select:none;padding:0 1px}
+.ep-main-tabs{width:100%;display:grid;grid-template-columns:1fr 1fr}
+.ep-pane{display:flex;flex-direction:column;gap:9px}
+.ep-pane[hidden]{display:none!important}
+.ep-layers{display:flex;flex-direction:column;gap:2px}
+.ep-layer{display:flex;align-items:center;gap:6px;padding:4px 5px;border-radius:6px;cursor:pointer;font:11.5px/1.25 "Segoe UI",sans-serif;color:var(--text);min-width:0;transition:opacity .15s,background .15s}
+.ep-layer.is-inactive{opacity:.42}
+.ep-layer:hover{background:var(--track)}
+.ep-layer input[type=checkbox]{flex:none;width:14px;height:14px;margin:0;accent-color:var(--accent);cursor:pointer}
+.ep-layer input[type=checkbox]:disabled{cursor:default;opacity:.55}
+.ep-layer-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ep-layer-hint{flex:none;font:500 10px/1 "Segoe UI",sans-serif;color:var(--soft);background:var(--track);border-radius:4px;padding:2px 4px}
+#related{padding:12px 20px 8px;border-top:1px solid var(--line)}
+#related[hidden]{display:none!important}
+.rel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.rel-head .ep-tabs{flex:none}
+.rel-strip{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--soft) 38%,transparent) transparent;padding-bottom:6px}
+.rel-card{appearance:none;flex:0 0 108px;width:108px;max-width:108px;min-width:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);cursor:pointer;text-align:center;transition:border-color .15s,background .15s}
+.rel-card:hover,.rel-card:focus-visible{background:var(--track);border-color:var(--accent);outline:none}
+.rel-card img{width:34px;height:34px;object-fit:contain;image-rendering:pixelated;display:block;flex:none}
+.rel-card span{display:block;width:100%;max-width:100%;font:500 11px/1.25 "Segoe UI",sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #swfTransBadge{display:inline-flex;align-items:center;font-size:13px;font-weight:700;color:var(--accent);padding:0 4px;user-select:none;cursor:pointer}
 #swfTransBadge[hidden]{display:none!important}
 #swfControls{display:flex;align-items:center;gap:8px;padding:10px 14px;height:57px;box-sizing:border-box;background:var(--surface);border-bottom:1px solid var(--line);flex-wrap:nowrap}
@@ -140,15 +165,19 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
   #props{padding:12px}
   #props h2{margin-bottom:10px;font-size:15px}
   .prop{padding:6px 0}
+  #related{padding:10px 12px 6px}
+  .rel-card{flex:0 0 92px;width:92px;max-width:92px;padding:7px 5px}
+  .rel-card img{width:30px;height:30px}
 }
 </style>
 <main>
 <div id="stage" class="iso-fallback"><span id="swfMeta" hidden></span><button type="button" id="swfExtraBtn" class="stage-extra-btn" hidden aria-label="Özel katman ayarları" title="Özel katman ayarları" aria-expanded="false" aria-controls="swfExtraPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg></button><div id="swfExtraPanel" class="stage-extra-panel" hidden></div><canvas id="swfCanvas" hidden></canvas><div id="swfZoom" role="group" aria-label="Yakınlaştırma"><button type="button" data-zoom="fit" aria-pressed="true">Sığdır</button><button type="button" data-zoom="1" aria-pressed="false">1×</button><button type="button" data-zoom="2" aria-pressed="false">2×</button><button type="button" data-zoom="3" aria-pressed="false">3×</button><button type="button" data-zoom="4" aria-pressed="false">4×</button></div><div id="swfMenu" hidden role="menu"><button type="button" id="swfMenuCopy" role="menuitem">Görseli kopyala</button><button type="button" id="swfMenuDownload" role="menuitem">İndir (PNG)</button></div><div id="picture" hidden><span id="loading">Görsel yükleniyor…</span><img id="image" draggable="false" hidden></div></div>
 <div id="swfControls"><button type="button" id="swfRotate" class="icon-btn" data-icon-only="1" aria-label="Yön Döndür" title="Yön Döndür" disabled></button><div id="swfStates" class="state-pill" role="group" aria-label="Durum"></div><span id="swfTransBadge" hidden title="Geçiş animasyonlu (çift tıklayınca geçiş oynar)">⇄</span><div class="ctrl-right"><button type="button" id="swfAnim" class="icon-btn" data-icon-only="1" aria-label="Oynat" title="Oynat" disabled></button><button type="button" id="swfShadow" class="icon-btn" data-icon-only="1" aria-label="Gölgeyi gizle" title="Gölgeyi gizle" disabled></button><button type="button" id="swfCopy" class="icon-btn" data-icon-only="1" aria-label="Görseli kopyala" title="Görseli kopyala" disabled></button><div id="swfDlWrap"><div id="swfDlMenu" hidden role="menu"></div><button type="button" id="swfDownload" data-icon-label="1" aria-label="PNG indir" title="PNG indir" disabled></button></div></div></div>
 <div id="props"></div>
+<div id="related" hidden></div>
 <footer lang="en">Not affiliated with or endorsed by Sulake / Habbo.</footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
-<script src="swf-viewer.js?v=32"></script>
-<script src="imager.js?v=swf14"></script>
+<script src="swf-viewer.js?v=34"></script>
+<script src="imager.js?v=swf16"></script>
 </html>

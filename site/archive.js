@@ -39,8 +39,18 @@ const val=(r,k)=>r[k]??'∅',label=(k,x)=>k==='specialtype'?(x==='∅'?'Tanıms�
 let selected={}
 function test(r,k){
  let a=f[k],v=r[k]
- if(multiFacets.includes(k))return multiList(r,k).some(x=>selected[k].has(x))
- if(facets.includes(k))return selected[k].has(val(r,k))||(k==='size'&&rotate&&selected[k].has(r.ydim+' × '+r.xdim))
+ if(multiFacets.includes(k)){
+  const list=multiList(r,k),{inc,exc}=selected[k]
+  if(inc.size&&!list.some(x=>inc.has(x)))return false
+  if(exc.size&&list.some(x=>exc.has(x)))return false
+  return true
+ }
+ if(facets.includes(k)){
+  const {inc,exc}=selected[k],sv=val(r,k),alt=k==='size'&&rotate?r.ydim+' × '+r.xdim:null
+  if(inc.size&&!inc.has(sv)&&!(alt&&inc.has(alt)))return false
+  if(exc.size&&(exc.has(sv)||(alt&&exc.has(alt))))return false
+  return true
+ }
  if(bools.includes(k))return a==='nil'?v==null:v===(a==='yes')
  let [op,b,c]=a,empty=v==null||v===''||(k.endsWith('offerid')&&v===-1)
  if(op==='has'||op==='empty')return empty===(op==='empty')
@@ -51,10 +61,19 @@ function test(r,k){
  switch(op){case'eq':return v===n;case'ne':return v!==n;case'gt':return v>n;case'ge':return v>=n;case'lt':return v<n;case'le':return v<=n;case'range':return v>=n&&(c===''||v<=Number(c))}
 }
 function change(k,v){if(v==='all'||v?.[0]==='all'||!v?.length)delete f[k];else f[k]=v;refresh()}
-function removeFilter(k){
+function removeFilter(k,onlyEx){
  const field=document.querySelector('.field[data-key="'+k+'"]')
  if(facets.includes(k)){
-  for(const {a} of refs[k].items)a.checked=false
+  if(onlyEx===true||onlyEx===false){
+   const next=(f[k]||[]).filter(v=>onlyEx?!v.startsWith('!'):v.startsWith('!'))
+   for(const {x,a} of refs[k].items){
+    const st=next.includes(x)?'in':next.includes('!'+x)?'ex':''
+    a.dataset.state=st;a.checked=st==='in';a.indeterminate=st==='ex'
+   }
+   change(k,next)
+   return
+  }
+  for(const {a} of refs[k].items){a.dataset.state='';a.checked=false;a.indeterminate=false}
   delete f[k]
   refresh()
  }else if(bools.includes(k)){
@@ -80,8 +99,23 @@ function build(){
  let values=[...new Set(multiFacets.includes(k)?rows.flatMap(r=>multiList(r,k)):rows.map(r=>val(r,k)))].sort((a,b)=>(k==='states'||k==='dirs')?(a==='∅'?1:b==='∅'?-1:Number(a)-Number(b)):tr.compare(label(k,a),label(k,b)))
  let input=el(sub,'input');input.placeholder=t+' ara';input.style.width='100%';input.hidden=values.length<9
  let box=el(sub,'div','','opts');refs[k]={sum,items:[]};sub.ontoggle=()=>{if(sub.open&&sub.isConnected&&!loading)updateCounts(k)}
- for(let x of values){let l=el(box,'label'),a=el(l,'input');a.type='checkbox';a.checked=f[k]?.includes(x);el(l,'span',label(k,x));let num=el(l,'small')
- refs[k].items.push({x,a,num,l});a.onchange=()=>change(k,a.checked?[...f[k]||[],x]:f[k].filter(y=>y!==x))}
+ for(let x of values){
+  let l=el(box,'label'),a=el(l,'input');a.type='checkbox'
+  const initSt=f[k]?.includes(x)?'in':f[k]?.includes('!'+x)?'ex':''
+  a.dataset.state=initSt;a.checked=initSt==='in';a.indeterminate=initSt==='ex'
+  l.title='1 tık: Dahil (✓) · 2 tık: Hariç (✕) · 3 tık: Boş'
+  el(l,'span',label(k,x));let num=el(l,'small')
+  refs[k].items.push({x,a,num,l})
+  a.onclick=()=>{
+   const cur=a.dataset.state||''
+   const next=cur===''?'in':cur==='in'?'ex':''
+   a.dataset.state=next;a.checked=next==='in';a.indeterminate=next==='ex'
+   const base=(f[k]||[]).filter(y=>y!==x&&y!=='!'+x)
+   if(next==='in')base.push(x)
+   else if(next==='ex')base.push('!'+x)
+   change(k,base)
+  }
+ }
  input.oninput=()=>{for(let {x,l} of refs[k].items)l.hidden=!norm(label(k,x)+' '+x).includes(norm(input.value))}
  if(k==='size'){let l=el(sub,'label','','check'),a=el(l,'input');a.type='checkbox';a.checked=rotate;a.onchange=()=>{rotate=a.checked;refresh()};el(l,'span','Döndürülmüş boyutları dahil et')}
  }else if(bools.includes(k)){
@@ -121,7 +155,7 @@ function updateCounts(k,extras){
   let n=counts.get(x)||0
   if(k==='size'&&rotate){let y=x.split(' × ').reverse().join(' × ');if(x!==y)n+=counts.get(y)||0}
   if(num.textContent!==fmt(n))num.textContent=fmt(n)
-  a.disabled=!n&&!a.checked
+  a.disabled=!n&&!a.dataset.state
  }
  // Partition the original order, so clearing filters always restores it.
  const items=refs[k].items
@@ -158,6 +192,33 @@ function updateBoolCounts(k,extras){
  }
 }
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+function compilePattern(raw){
+ let s=String(raw||''),field=null
+ const fm=/^(kod|code|ad|name|id):(.+)$/i.exec(s)
+ if(fm){
+  const fk=fm[1].toLowerCase()
+  field=fk==='kod'||fk==='code'?'code':fk==='ad'||fk==='name'?'name':'id'
+  s=fm[2]
+ }
+ s=norm(s)
+ if(!s)return null
+ let ancStart=false,ancEnd=false
+ if(s.startsWith('^')&&s.length>1){ancStart=true;s=s.slice(1)}
+ if(s.endsWith('$')&&s.length>1){ancEnd=true;s=s.slice(0,-1)}
+ const hasWild=/[#%]/.test(s)||(s.includes('?')&&s.length>1)
+ if(hasWild||ancStart||ancEnd){
+  let body=''
+  for(const ch of s){
+   if(ch==='#')body+='\\d'
+   else if(ch==='?'&&s.length>1)body+='.'
+   else if(ch==='%')body+='.*'
+   else body+=escRe(ch)
+  }
+  const rx=new RegExp((ancStart?'^':'')+body+(ancEnd?'$':''))
+  return {rx,val:s.replace(/[#%?]/g,''),exact:false,wild:true,field,anchored:ancStart||ancEnd}
+ }
+ return {val:s,exact:false,wild:false,field,anchored:false}
+}
 function parseSearch(raw){
  const trimmed=String(raw??'').trim()
  if(!trimmed)return null
@@ -186,16 +247,16 @@ function parseSearch(raw){
     const val=norm(m[2]).trim()
     if(!val)continue
     const rx=new RegExp('(?:^|[^a-z0-9])'+escRe(val)+'(?:[^a-z0-9]|$)')
-    if(m[1]==='-')neg.push({rx,val,exact:true})
-    else{pos.push({rx,val,exact:true});allPos.push(val)}
+    if(m[1]==='-')neg.push({rx,val,exact:true,field:null})
+    else{pos.push({rx,val,exact:true,field:null});allPos.push(val)}
    }else{
     const tok=m[3]
     if(tok.startsWith('-')&&tok.length>1){
-     const val=norm(tok.slice(1))
-     if(val)neg.push({val,exact:false})
+     const p=compilePattern(tok.slice(1))
+     if(p)neg.push(p)
     }else{
-     const val=norm(tok)
-     if(val){pos.push({val,exact:false});allPos.push(val)}
+     const p=compilePattern(tok)
+     if(p){pos.push(p);if(p.val)allPos.push(p.val)}
     }
    }
   }
@@ -204,12 +265,19 @@ function parseSearch(raw){
  if(!branches.length)return null
  return {rawNorm:norm(trimmed),branches,allPos}
 }
+function testTerm(r,t){
+ if(t.field==='code')return t.rx?t.rx.test(r.codeNorm):r.codeNorm.includes(t.val)
+ if(t.field==='name')return t.rx?t.rx.test(r.nameNorm):r.nameNorm.includes(t.val)
+ if(t.field==='id'){const s=String(r.id);return t.rx?t.rx.test(s):s.includes(t.val)}
+ if(t.anchored)return t.rx.test(r.codeNorm)||t.rx.test(r.nameNorm)
+ if(t.rx)return t.rx.test(r.query)
+ return r.query.includes(t.val)
+}
 function matchSearch(r,parsed){
  if(!parsed)return true
- const q=r.query
  return parsed.branches.some(b=>{
-  for(const p of b.pos){if(p.exact?!p.rx.test(q):!q.includes(p.val))return false}
-  for(const n of b.neg){if(n.exact?n.rx.test(q):q.includes(n.val))return false}
+  for(const p of b.pos)if(!testTerm(r,p))return false
+  for(const n of b.neg)if(testTerm(r,n))return false
   return true
  })
 }
@@ -235,7 +303,11 @@ function refresh(reset=true,deferShow=false){
  if(reset)page=1
  activeSearch=parseSearch($('search').value)
  const keys=Object.keys(f)
- selected=Object.fromEntries(facets.filter(k=>f[k]).map(k=>[k,new Set(f[k])]))
+ selected=Object.fromEntries(facets.filter(k=>f[k]).map(k=>{
+  const inc=new Set(),exc=new Set()
+  for(const x of f[k])if(typeof x==='string'&&x.startsWith('!'))exc.add(x.slice(1));else inc.add(x)
+  return [k,{inc,exc}]
+ }))
  const open=facets.filter(k=>refs[k].sum.parentElement.open)
  const openBools=bools.filter(k=>boolRefs[k]?.group.open)
  const extra=Object.fromEntries([...open,...openBools].map(k=>[k,[]]))
@@ -258,8 +330,16 @@ function refresh(reset=true,deferShow=false){
  for(let d of $('filters').children){let n=Object.keys(fields[d.dataset.title]).filter(k=>f[k]).length;let sp=d.firstChild.querySelector('span');if(sp)sp.textContent=d.dataset.title+(n?' · '+n:'')}
  $('chips').replaceChildren()
  for(let k of keys){
- let v=f[k],text=facets.includes(k)?v.map(x=>label(k,x)).join(', '):bools.includes(k)?flags[v]:[(k==='customparams'?custom:ops)[v[0]],...v.slice(1)].join(' ')
- btn($('chips'),names[k]+' · '+text+'  ×',()=>removeFilter(k))
+ let v=f[k]
+ if(facets.includes(k)){
+  const inc=v.filter(x=>!(typeof x==='string'&&x.startsWith('!')))
+  const exc=v.filter(x=>typeof x==='string'&&x.startsWith('!'))
+  if(inc.length)btn($('chips'),names[k]+' · '+inc.map(x=>label(k,x)).join(', ')+'  ×',()=>removeFilter(k,false))
+  if(exc.length){const b=btn($('chips'),names[k]+' · ≠ '+exc.map(x=>label(k,x.slice(1))).join(', ')+'  ×',()=>removeFilter(k,true));b.className='chip-ex'}
+ }else{
+  let text=bools.includes(k)?flags[v]:[(k==='customparams'?custom:ops)[v[0]],...v.slice(1)].join(' ')
+  btn($('chips'),names[k]+' · '+text+'  ×',()=>removeFilter(k))
+ }
  }
  let mobSpan=$('mobile').querySelector('span');if(mobSpan)mobSpan.textContent='Filtreler'+(keys.length?' · '+keys.length:'');else $('mobile').textContent='Filtreler'+(keys.length?' · '+keys.length:'')
  $('apply').textContent=fmt(matched.length)+' mobiyi göster'
@@ -358,6 +438,19 @@ async function get(path,signal,cache='force-cache'){
  if(!response.ok)throw Error(response.status)
  return response.json()
 }
+function getRelatedMobis(r){
+ const sameLine=[],sameRev=[]
+ const fl=r.furniline&&r.furniline!=='∅'?r.furniline:null
+ const rv=r.revision
+ for(let i=0;i<rows.length;i++){
+  const o=rows[i]
+  if(o.key===r.key)continue
+  if(fl&&o.furniline===fl&&sameLine.length<24)sameLine.push({key:o.key,name:o.name||o.classname,classname:o.classname,revision:o.revision})
+  if(rv!=null&&o.revision===rv&&sameRev.length<24)sameRev.push({key:o.key,name:o.name||o.classname,classname:o.classname,revision:o.revision})
+  if((!fl||sameLine.length>=24)&&(rv==null||sameRev.length>=24))break
+ }
+ return {sameLine,sameRev}
+}
 let frameLoaded=false
 $('detail').onclose=()=>{detailRequest?.abort();detailIdx=-1;frameLoaded=false;syncDetailNav();document.querySelector('iframe').removeAttribute('src');$('detailIcon').replaceChildren()}
 async function detail(r){
@@ -385,10 +478,12 @@ async function detail(r){
  sub.title=[h,r.classname,'ID '+r.id,'Rev '+r.revision].join(' · ')
  if(!$('detail').open)$('detail').showModal()
 
+ const related=getRelatedMobis(r)
  const startFrame=()=>{
   if(signal.aborted||!frame.contentWindow?.showItem)return
   frame.style.visibility='visible'
   frame.contentWindow.showItem(r,h,true)
+  frame.contentWindow.setRelated?.(related)
  }
  if(frameLoaded&&frame.getAttribute('src')){
   startFrame()
@@ -404,7 +499,7 @@ async function detail(r){
    }
    startFrame()
   }
-  frame.src='imager.html?embed=1&v=swf23'
+  frame.src='imager.html?embed=1&v=swf26'
  }
 
  if(window.SwfViewer?.prefetchSwf){
@@ -492,7 +587,7 @@ async function load(){
  const earlyIdx=window.__earlyIndex;window.__earlyIndex=null
  const index=(earlyIdx?await earlyIdx:null)||await get('index.json',signal,'no-cache')
  version=index[h].furnidata.hash
- const archVer='6-'+(index[h].furnidata.archiveHash||version)
+ const archVer='8-'+(index[h].furnidata.archiveHash||version)
  try{localStorage.setItem('archVer_'+h,archVer)}catch{}
  const earlyArc=window.__earlyArchive;window.__earlyArchive=null
  const data=(earlyArc&&earlyArc.h===h&&earlyArc.v===archVer?await earlyArc.p:null)||await get('archive/'+h+'.json?v='+archVer,signal)
@@ -549,7 +644,14 @@ $('hotel').onchange=()=>{page=1;load()}
 $('close').onclick=()=>$('detail').close()
 $('prevItem').onclick=()=>stepDetail(-1)
 $('nextItem').onclick=()=>stepDetail(1)
-window.addEventListener('message',e=>{if(e.data?.type==='detailNav'&&$('detail').open)stepDetail(e.data.delta)})
+window.addEventListener('message',e=>{
+ if(!$('detail').open)return
+ if(e.data?.type==='detailNav')stepDetail(e.data.delta)
+ else if(e.data?.type==='detailOpen'&&e.data.key){
+  const target=rows.find(x=>x.key===e.data.key)
+  if(target)detail(target)
+ }
+})
 document.addEventListener('keydown',e=>{
  if(!$('detail').open||e.ctrlKey||e.metaKey||e.altKey)return
  if(/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName||''))return

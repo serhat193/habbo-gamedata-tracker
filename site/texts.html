@@ -33,6 +33,10 @@ details[open]>summary{color:var(--blue)}
 .children{border-left:1px solid var(--line);margin-left:21px}
 details+details,.line,details+.line,.line+details{border-top:1px solid var(--line)}
 .line{padding:11px 18px;display:grid;grid-template-columns:minmax(120px,32%) 1fr;align-items:start}
+.line.line-dual{grid-template-columns:minmax(120px,28%) 1fr 1fr}
+.dual-val{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dual-tag{font:600 10px/1 var(--font);color:var(--muted);letter-spacing:.03em;display:none}
+.dual-empty{color:var(--muted)!important;font-style:italic}
 .line span{white-space:pre-wrap;color:var(--value)}
 .line a{color:var(--value);text-decoration:none}
 .line a::after{content:"↗";margin-left:6px;color:var(--blue);font-size:13px}
@@ -58,7 +62,7 @@ p{padding:6px 18px;color:var(--muted)}
 .search-tip div{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .search-tip code{font:600 11.5px/1.2 Consolas,"Cascadia Mono",monospace;padding:3px 6px;border-radius:5px;background:var(--hover);color:var(--blue);white-space:nowrap}
 .search-tip div span{color:var(--muted);text-align:right;font-size:12px}
-@media(max-width:620px){h1{font-size:20px}.title{margin:20px 0 12px}.tools{flex-wrap:wrap;gap:7px}.search-box,label{flex-basis:100%}#separator,#sort{flex:1;padding:0 6px;font-size:13px}.line{grid-template-columns:1fr;gap:4px}.children{margin-left:9px}summary{padding:10px;gap:9px}#count{display:block;margin:0;font-size:13px}.meta{font-size:12px;flex-wrap:wrap;gap:5px}button,select{padding:0 9px}}
+@media(max-width:620px){h1{font-size:20px}.title{margin:20px 0 12px}.tools{flex-wrap:wrap;gap:7px}.search-box,label{flex-basis:100%}#compare,#separator,#sort{flex:1;padding:0 6px;font-size:12.5px}.line,.line.line-dual{grid-template-columns:1fr;gap:6px}.dual-tag{display:inline-block}.children{margin-left:9px}summary{padding:10px;gap:9px}#count{display:block;margin:0;font-size:13px}.meta{font-size:12px;flex-wrap:wrap;gap:5px}button,select{padding:0 9px}}
 @keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
 .skel-tree-row{display:flex;align-items:center;gap:12px;min-height:47px;padding:9px 18px}
 .skel-tree-row+.skel-tree-row{border-top:1px solid var(--line)}
@@ -84,7 +88,8 @@ p{padding:6px 18px;color:var(--muted)}
 <button id="theme" type="button" class="icon-btn theme-btn" aria-label="Temayı değiştir" title="Temayı değiştir"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
 </div></header>
 <main><div class="title"><h1>External Texts <span id="count"></span></h1><button id="closeAll">Tümünü kapat</button></div>
-<div class="tools"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="Kod veya metin ara" aria-label="Kod veya metin ara"><button type="button" id="searchHelp" class="search-help" title="Arama ipuçları" aria-label="Arama ipuçları" aria-expanded="false" aria-controls="searchTip">?</button><div id="searchTip" class="search-tip" hidden role="tooltip"><b>Arama ipuçları</b><div><code>"kelime"</code><span>Tam kelime veya ifade</span></div><div><code>-kelime</code><span>Kelimeyi hariç tut</span></div><div><code>a | b</code><span>İkisinden biri (VEYA)</span></div></div></div>
+<div class="tools"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="Kod veya metin ara" aria-label="Kod veya metin ara"><button type="button" id="searchHelp" class="search-help" title="Arama ipuçları" aria-label="Arama ipuçları" aria-expanded="false" aria-controls="searchTip">?</button><div id="searchTip" class="search-tip" hidden role="tooltip"><b>Arama ipuçları</b><div><code>"kelime"</code><span>Tam kelime veya ifade</span></div><div><code>-kelime</code><span>Kelimeyi hariç tut</span></div><div><code>a | b</code><span>İkisinden biri (VEYA)</span></div><div><code>_r##_</code><span>Tek rakam (0–9)</span></div><div><code>score_?</code><span>Tek karakter</span></div><div><code>rare%drg</code><span>Arada herhangi yazı</span></div><div><code>^wf_ / _end$</code><span>Başlangıç / bitiş</span></div><div><code>kod: / ad:</code><span>Sadece kod veya metin</span></div></div></div>
+<select id="compare" aria-label="Karşılaştırma"><option value="single">Tek otel</option><option value="side">TR ↔ COM yan yana</option><option value="missing">TR'de eksik (COM'da var)</option></select>
 <select id="separator" aria-label="Kod ayırıcıları"><option value="both">Nokta ve alt çizgi</option><option value="dot">Yalnızca nokta</option></select>
 <select id="sort" aria-label="Sıralama"><option value="desc">Kayıt sayısı ↓</option><option value="asc">Kayıt sayısı ↑</option><option value="az">Alfabetik A–Z</option><option value="za">Alfabetik Z–A</option></select></div>
 <div class="meta"><span id="status" role="status">Metinler yükleniyor…</span><span id="source"></span></div><div id="tree" aria-busy="true"><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div><div class="skel-tree-row"><div class="skel-ico"></div><div class="skel-bar"></div><div class="skel-num"></div></div></div></main>
@@ -130,17 +135,33 @@ let rows=[],ticket=0,timer;
 function add(parent,tag,text,cls){
  const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;parent.append(e);return e;
 }
-function line(parent,row,short){
- const el=add(parent,"div",null,"line");
- const key=add(el,"code",short||row.key);key.title=row.key;
- const path=row.value.trim().replace(/^\$\{image\.library\.url\}/,"").replace(/^(?:https?:)?\/\/images\.habbo\.com\//i,"").replace(/^\/?c_images\//,"");
+function renderVal(parent,text){
+ const v=text||"";
+ const path=v.trim().replace(/^\$\{image\.library\.url\}/,"").replace(/^(?:https?:)?\/\/images\.habbo\.com\//i,"").replace(/^\/?c_images\//,"");
  if(/^(?:[\w-]+\/)*[\w-][\w.-]*\.png$/i.test(path)){
-  const link=add(el,"a",row.value);
+  const link=add(parent,"a",v);
   link.href="https://images.habbo.com/c_images/"+path;
   link.target="_blank";
   link.rel="noopener noreferrer";
   link.title="Habbo görselini yeni sekmede aç";
- }else add(el,"span",row.value||"—");
+ }else{
+  add(parent,"span",v||"—",v?"":"dual-empty");
+ }
+}
+function line(parent,row,short){
+ const isDual=row.comValue!==undefined&&$("compare").value==="side";
+ const el=add(parent,"div",null,isDual?"line line-dual":"line");
+ const key=add(el,"code",short||row.key);key.title=row.key;
+ if(isDual){
+  const a=add(el,"div",null,"dual-val");
+  add(a,"small","TR","dual-tag");
+  renderVal(a,row.trValue);
+  const b=add(el,"div",null,"dual-val");
+  add(b,"small","COM","dual-tag");
+  renderVal(b,row.comValue);
+ }else{
+  renderVal(el,row.value);
+ }
 }
 function page(parent,list,draw){
  let offset=0;
@@ -196,6 +217,33 @@ function level(parent,items,depth){
  return map.size;
 }
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+function compilePattern(raw){
+ let s=String(raw||""),field=null;
+ const fm=/^(kod|code|ad|metin|name):(.+)$/i.exec(s);
+ if(fm){
+  const fk=fm[1].toLowerCase();
+  field=fk==="kod"||fk==="code"?"code":"text";
+  s=fm[2];
+ }
+ s=fold(s);
+ if(!s)return null;
+ let ancStart=false,ancEnd=false;
+ if(s.startsWith("^")&&s.length>1){ancStart=true;s=s.slice(1)}
+ if(s.endsWith("$")&&s.length>1){ancEnd=true;s=s.slice(0,-1)}
+ const hasWild=/[#%]/.test(s)||(s.includes("?")&&s.length>1);
+ if(hasWild||ancStart||ancEnd){
+  let body="";
+  for(const ch of s){
+   if(ch==="#")body+="\\d";
+   else if(ch==="?"&&s.length>1)body+=".";
+   else if(ch==="%")body+=".*";
+   else body+=escRe(ch);
+  }
+  const rx=new RegExp((ancStart?"^":"")+body+(ancEnd?"$":""));
+  return {rx,val:s.replace(/[#%?]/g,""),exact:false,field,anchored:ancStart||ancEnd};
+ }
+ return {val:s,exact:false,field,anchored:false};
+}
 function parseSearch(raw){
  const trimmed=String(raw??"").trim();
  if(!trimmed)return null;
@@ -223,24 +271,30 @@ function parseSearch(raw){
     const val=fold(m[2]).trim();
     if(!val)continue;
     const rx=new RegExp("(?:^|[^a-z0-9\\u00c0-\\u024f])"+escRe(val)+"(?:[^a-z0-9\\u00c0-\\u024f]|$)");
-    if(m[1]==="-")neg.push({rx,val,exact:true});
-    else pos.push({rx,val,exact:true});
+    if(m[1]==="-")neg.push({rx,val,exact:true,field:null});
+    else pos.push({rx,val,exact:true,field:null});
    }else{
     const tok=m[3];
-    if(tok.startsWith("-")&&tok.length>1){const val=fold(tok.slice(1));if(val)neg.push({val,exact:false})}
-    else{const val=fold(tok);if(val)pos.push({val,exact:false})}
+    if(tok.startsWith("-")&&tok.length>1){const p=compilePattern(tok.slice(1));if(p)neg.push(p)}
+    else{const p=compilePattern(tok);if(p)pos.push(p)}
    }
   }
   if(pos.length||neg.length)branches.push({pos,neg});
  }
  return branches.length?branches:null;
 }
+function testTerm(r,t){
+ if(t.field==="code")return t.rx?t.rx.test(r.keyNorm):r.keyNorm.includes(t.val);
+ if(t.field==="text")return t.rx?t.rx.test(r.valNorm):r.valNorm.includes(t.val);
+ if(t.anchored)return t.rx.test(r.keyNorm)||t.rx.test(r.valNorm);
+ if(t.rx)return t.rx.test(r.find);
+ return r.find.includes(t.val);
+}
 function matchSearch(r,branches){
  if(!branches)return true;
- const q=r.find;
  return branches.some(b=>{
-  for(const p of b.pos){if(p.exact?!p.rx.test(q):!q.includes(p.val))return false}
-  for(const n of b.neg){if(n.exact?n.rx.test(q):q.includes(n.val))return false}
+  for(const p of b.pos)if(!testTerm(r,p))return false;
+  for(const n of b.neg)if(testTerm(r,n))return false;
   return true;
  });
 }
@@ -274,29 +328,66 @@ function renderTreeSkeleton(){
   add(r,"div",null,"skel-num");
  }
 }
+const textsCache=new Map();
+async function fetchTextsHotel(h){
+ if(textsCache.has(h))return textsCache.get(h);
+ const early=window.__earlyTexts;
+ if(early&&early.h===h){
+  window.__earlyTexts=null;
+  const d=await early.p;
+  if(d){textsCache.set(h,d);return d}
+ }
+ const response=await fetch("texts/"+encodeURIComponent(h)+".json",{cache:"no-cache"});
+ if(!response.ok)throw Error(response.status);
+ const d=await response.json();
+ textsCache.set(h,d);
+ return d;
+}
+function normVal(raw){
+ const v=Array.isArray(raw)?raw[0]:raw;
+ return v==null?"":(typeof v==="string"?v:JSON.stringify(v));
+}
 async function load(){
  const id=++ticket;
  opened.clear();rows=[];renderTreeSkeleton();$("count").textContent=$("source").textContent="";
  $("status").textContent="Metinler yükleniyor…";
  try{
-  const hotel=$("hotel").value;
+  const hotel=$("hotel").value,mode=$("compare").value;
   syncNavLinks(hotel);
   history.replaceState(null,"","?"+new URLSearchParams({hotel}));
-  const early=window.__earlyTexts;
-  window.__earlyTexts=null;
-  let records=early&&early.h===hotel?await early.p:null;
-  if(!records){
-   const response=await fetch("texts/"+encodeURIComponent(hotel)+".json",{cache:"no-cache"});
-   if(!response.ok)throw Error(response.status);
-   records=await response.json();
+  if(mode==="side"||mode==="missing"){
+   const [trRec,comRec]=await Promise.all([fetchTextsHotel("TR"),fetchTextsHotel("COM")]);
+   if(id!==ticket)return;
+   tree.removeAttribute("aria-busy");
+   const keys=new Set([...Object.keys(trRec),...Object.keys(comRec)]);
+   for(const key of keys){
+    const trV=normVal(trRec[key]);
+    const comV=normVal(comRec[key]);
+    if(mode==="missing"&&(!comV||trV))continue;
+    const parts=splitKey(key);
+    const keyNorm=fold(key);
+    const valNorm=fold(trV+" "+comV);
+    rows.push({
+     key,value:mode==="missing"?comV:(trV||comV),trValue:trV,comValue:comV,
+     parts,keyNorm,valNorm,
+     find:fold(key+" "+trV+" "+comV+" "+parts[0]+(parts[0]==="handitem"?parts[1]+" hand item"+parts[1]:""))
+    });
+   }
+   $("count").textContent=fmt(rows.length)+" satır";
+   $("source").textContent=mode==="missing"?"TR'de eksik · COM'da var":"TR ↔ COM yan yana";
+   refreshTree();
+   return;
   }
+  const records=await fetchTextsHotel(hotel);
   if(id!==ticket)return;
   tree.removeAttribute("aria-busy");
   for(const [key,raw] of Object.entries(records)){
    const parts=splitKey(key);
+   const keyNorm=fold(key);
    for(const val of Array.isArray(raw)?raw:[raw]){
     const value=typeof val==="string"?val:JSON.stringify(val);
-    rows.push({key,value,parts,find:fold(key+" "+value+" "+parts[0]+(parts[0]==="handitem"?parts[1]+" hand item"+parts[1]:""))});
+    const valNorm=fold(value);
+    rows.push({key,value,parts,keyNorm,valNorm,find:fold(key+" "+value+" "+parts[0]+(parts[0]==="handitem"?parts[1]+" hand item"+parts[1]:""))});
    }
   }
   $("count").textContent=fmt(rows.length)+" satır";
@@ -304,7 +395,7 @@ async function load(){
   refreshTree();
  }catch{if(id===ticket)$("status").textContent="Veri alınamadı. Sayfayı yenileyerek tekrar dene."}
 }
-$("hotel").onchange=load;$("sort").onchange=render;
+$("hotel").onchange=load;$("compare").onchange=load;$("sort").onchange=render;
 function refreshTree(){
  opened.clear();
  const parsed=parseSearch($("search").value);

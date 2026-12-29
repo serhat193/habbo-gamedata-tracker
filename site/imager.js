@@ -84,7 +84,7 @@ window.updateProps=(item,current)=>{
   }
   if(extraDl){
     extraDl.replaceChildren();
-    const skip=new Set(["key","type","colors","mask","known","tokens","parts","kind","crafting","stateList","dirList","tagList","area","size","query","nameNorm","codeNorm","statecount","maxstate","states","hastransition","animated","idleanimated"]);
+    const skip=new Set(["key","type","colors","mask","known","tokens","parts","kind","crafting","stateList","dirList","tagList","hotels","hotelList","area","size","query","nameNorm","codeNorm","statecount","maxstate","states","hastransition","animated","idleanimated"]);
     for(const [key,val] of Object.entries(normalized)){
       if(knownPropKeys.has(key)||skip.has(key))continue;
       const row=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
@@ -258,4 +258,59 @@ window.showItem=(item,h,current)=>{
   }else{
     showFallback();
   }
+};
+
+window.setRelated=data=>{
+  const box=$("related");
+  if(!box)return;
+  const sameLine=Array.isArray(data?.sameLine)?data.sameLine:[];
+  const sameRev=Array.isArray(data?.sameRev)?data.sameRev:[];
+  if(!sameLine.length&&!sameRev.length){
+    box.hidden=true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden=false;
+  box.replaceChildren();
+  const head=document.createElement("div");
+  head.className="rel-head";
+  const tabs=document.createElement("div");
+  tabs.className="ep-tabs";
+  const strip=document.createElement("div");
+  strip.className="rel-strip";
+  let active=sameLine.length?"line":"rev";
+  const tabBtns=[];
+  const drawStrip=()=>{
+    const list=active==="line"?sameLine:sameRev;
+    strip.replaceChildren();
+    for(const it of list){
+      const card=document.createElement("button");
+      card.type="button";
+      card.className="rel-card";
+      card.title=(it.name||it.classname)+" · "+it.classname;
+      const img=document.createElement("img");
+      img.alt="";img.loading="lazy";img.decoding="async";img.referrerPolicy="no-referrer";
+      img.src="https://images.habbo.com/dcr/hof_furni/"+encodeURIComponent(it.revision)+"/"+encodeURIComponent(String(it.classname).replaceAll("*","_"))+"_icon.png";
+      img.onerror=()=>{img.style.visibility="hidden"};
+      const sp=document.createElement("span");
+      sp.textContent=it.name||it.classname;
+      card.append(img,sp);
+      card.onclick=()=>{parent.postMessage({type:"detailOpen",key:it.key},"*")};
+      strip.append(card);
+    }
+    for(const t of tabBtns)t.el.setAttribute("aria-pressed",String(t.id===active));
+  };
+  if(sameLine.length){
+    const b=document.createElement("button");b.type="button";b.textContent=`Aynı seri (${sameLine.length})`;
+    b.onclick=()=>{active="line";drawStrip()};
+    tabs.append(b);tabBtns.push({id:"line",el:b});
+  }
+  if(sameRev.length){
+    const b=document.createElement("button");b.type="button";b.textContent=`Aynı revizyon (${sameRev.length})`;
+    b.onclick=()=>{active="rev";drawStrip()};
+    tabs.append(b);tabBtns.push({id:"rev",el:b});
+  }
+  head.append(tabs);
+  box.append(head,strip);
+  drawStrip();
 };
