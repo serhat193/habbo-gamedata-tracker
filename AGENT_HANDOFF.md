@@ -111,6 +111,10 @@ Değişiklik öncesi kopyalar `site/` dışında tutulmaktadır:
   5. **Gelişmiş arama kalıpları (`archive.js`, `archive.html`, `texts.html`):** `#` (tek rakam), `?` (tek karakter), `%` (arada herhangi yazı), `^` / `$` (başlangıç/bitiş), `kod:` / `ad:` (`metin:`) eklendi; `*` karakteri düz kalır ve `?` ipucu balonları güncellendi.
   6. **Metin Gezgini TR ↔ COM karşılaştırma (`texts.html`):** Tek bir `#compare` seçicisiyle `Tek otel`, `TR ↔ COM yan yana` ve `TR'de eksik (COM'da var)` modları eklendi (mobil `<=620px`'de alt alta `TR`/`COM` etiketli).
   7. **SWF tüm katmanları aç/kapa (`swf-viewer.js?v=34`, `imager.html`):** `#swfExtraBtn` / `#swfExtraPanel` içinde `Ayarlar | Katmanlar` sekmesiyle 2+ katmanlı mobilerde tüm katmanlar tek tek gizlenip açılabilir (`hiddenLayers`, PNG/APNG indirme ve kopyalamaya yansır). İlgili durum/yönde çizilmeyen katmanlar `.is-inactive` ile soluklaşır, son kalan aktif katmanın kutucuğu kilitlenir ve iç çift kaydırma çubuğu kaldırılıp tüm kaydırma çubukları modern oksuz ince stile geçirildi.
+- **COLOR2 Varsayılanı, THUMBNAIL / branded_image Görsel Yükleme & Renk Varyantları (Yerel Demo, henüz commitlenmedi):**
+  1. `site/swf-viewer.js` (`v35`, `IDB_VERSION = 9`): `COLOR2` etiketli grup mobileri varsayılan olarak koyu antrasit (`#383838`) boyanır; kullanıcı paletten renk seçince normal değişir.
+  2. `site/swf-viewer.js` (`v35`), `site/imager.html`: `THUMBNAIL` (15 mobi) ve `branded_image` (4 mobi) katmanları için `#swfExtraPanel` içine **`Görsel seç`** (cihazdan resim yükleme) eklendi; `renderCustomLayerSprite` yer tutucunun eğimini algılayıp TV/çerçevelerde otomatik izometrik eğme + `destination-in` maskeleme yapar, reklam panolarında düz çizer.
+  3. `site/archive.js`, `site/imager.js` (`v=swf17`): `#related` şeridine aynı temel kodu (`classname.split('*')[0]`) paylaşan mobiler için ilk sekme olarak **`Renkler (N)`** eklendi.
 
 ## Doğrulama Özeti
 - `node --check`: `common.js`, `app.js`, `archive.js` hatasız (`exit 0`).

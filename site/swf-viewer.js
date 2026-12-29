@@ -7,7 +7,7 @@ const SWF_PROXY_URL = "https://swf-proxy.serhatdenemesi123.workers.dev/?url=";
 const HABBO_FURNI_CDN = "https://images.habbo.com/dcr/hof_furni/";
 const IDB_NAME = "habbo-swf-thumb-cache";
 const IDB_STORE = "thumbnails";
-const IDB_VERSION = 8;
+const IDB_VERSION = 9;
 const MAX_CONCURRENT_REQUESTS = 8;
 const ANIMATION_FPS = 24;
 
@@ -245,6 +245,97 @@ window.SwfViewer = (() => {
     if (!/^[0-9A-F]{6}$/.test(s)) return null;
     if (s === "FFFFFF") return null;
     return s;
+  }
+
+  function renderCustomLayerSprite(maskSprite, userImg, flipH, flipV) {
+    const w = maskSprite.width || 0;
+    const h = maskSprite.height || 0;
+    const iw = userImg.naturalWidth || userImg.width || 0;
+    const ih = userImg.naturalHeight || userImg.height || 0;
+    if (!(w > 0 && h > 0 && iw > 0 && ih > 0)) return null;
+
+    const maskCanvas = createCanvas(w, h);
+    const mCtx = maskCanvas.getContext("2d");
+    mCtx.imageSmoothingEnabled = false;
+    mCtx.save();
+    if (flipH || flipV) {
+      mCtx.translate(flipH ? w : 0, flipV ? h : 0);
+      mCtx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    }
+    mCtx.drawImage(maskSprite, 0, 0);
+    mCtx.restore();
+
+    const maskImgData = mCtx.getImageData(0, 0, w, h);
+    const data = maskImgData.data;
+    let minX = w, maxX = -1, minY = h, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      const row = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        const aIdx = row + x * 4 + 3;
+        if (data[aIdx] > 20) {
+          data[aIdx] = 255;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        } else {
+          data[aIdx] = 0;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return null;
+    if (typeof mCtx.putImageData === "function") {
+      mCtx.putImageData(maskImgData, 0, 0);
+    }
+
+    const colBounds = (x) => {
+      let top = h, bot = -1;
+      for (let y = 0; y < h; y++) {
+        if (data[(y * w + x) * 4 + 3] > 20) {
+          if (y < top) top = y;
+          if (y > bot) bot = y;
+        }
+      }
+      return bot >= top ? [top, bot] : [minY, maxY];
+    };
+    const [minYL, maxYL] = colBounds(minX);
+    const [minYR, maxYR] = colBounds(maxX);
+    const boxW = Math.max(1, maxX - minX + 1);
+    const boxH = Math.max(1, maxY - minY + 1);
+    const deltaY = minYR - minYL;
+    const isSkewed = Math.abs(deltaY) >= 3 && boxW >= 8;
+
+    const out = createCanvas(w, h);
+    const ctx = out.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+
+    const drawCover = (dx, dy, tw, th) => {
+      const imgRatio = iw / ih;
+      const boxRatio = tw / th;
+      let sx = 0, sy = 0, sw = iw, sh = ih;
+      if (imgRatio > boxRatio) {
+        sw = ih * boxRatio;
+        sx = (iw - sw) / 2;
+      } else {
+        sh = iw / boxRatio;
+        sy = (ih - sh) / 2;
+      }
+      ctx.drawImage(userImg, sx, sy, sw, sh, dx, dy, tw, th);
+    };
+
+    if (isSkewed) {
+      const skewY = deltaY / boxW;
+      const hRect = Math.max(1, Math.round(((maxYL - minYL + 1) + (maxYR - minYR + 1)) / 2));
+      ctx.setTransform(1, skewY, 0, 1, minX, minYL);
+      drawCover(0, 0, boxW, hRect);
+    } else {
+      drawCover(minX, minY, boxW, boxH);
+    }
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.drawImage(maskCanvas, 0, 0);
+    return out;
   }
 
   function getTintedSprite(sprite, hexColor) {
@@ -791,6 +882,8 @@ window.SwfViewer = (() => {
       color2: layerTagSet.has("COLOR2"),
       badge: layerTagSet.has("BADGE"),
       wiredEmblem: layerTagSet.has("wired_emblem"),
+      thumbnail: layerTagSet.has("THUMBNAIL"),
+      brandedImage: layerTagSet.has("branded_image"),
       scoreTags,
       timerTags,
     };
@@ -799,6 +892,8 @@ window.SwfViewer = (() => {
       specialTags.color2 ||
       specialTags.badge ||
       specialTags.wiredEmblem ||
+      specialTags.thumbnail ||
+      specialTags.brandedImage ||
       scoreTags.length > 0 ||
       timerTags.length > 0;
 
@@ -961,6 +1056,9 @@ window.SwfViewer = (() => {
           const overrideHex = normalizeHex(opts.tagColors[tag]);
           if (overrideHex) tintHex = overrideHex;
         }
+        if (!tintHex && tag === "COLOR2") {
+          tintHex = "383838";
+        }
         const repeat = Math.max(1, Math.min(120, numAttr(animLayer, "frameRepeat", 1)));
 
         const seqEl = animLayer ? directChildren(animLayer, "frameSequence")[0] : null;
@@ -1043,13 +1141,35 @@ window.SwfViewer = (() => {
           }
           if (!asset) return null;
 
+          if ((tag === "THUMBNAIL" || tag === "branded_image") && opts && opts.customImage) {
+            const rendered = renderCustomLayerSprite(
+              asset.sprite,
+              opts.customImage,
+              asset.flipH,
+              asset.flipV
+            );
+            if (rendered) {
+              const useLayerPos =
+                tag === "branded_image" && (hasLayerX || hasLayerY) && asset.x === 0 && asset.y === 0;
+              const dx = useLayerPos
+                ? layerX + fxOff + dirOffX
+                : (asset.flipH ? asset.x - rendered.width : -asset.x) + fxOff + dirOffX;
+              const dy = useLayerPos
+                ? layerY + fyOff + dirOffY
+                : (asset.flipV ? asset.y - rendered.height : -asset.y) + fyOff + dirOffY;
+              return { sprite: rendered, flipH: false, flipV: false, x: dx, y: dy };
+            }
+          }
+
           let sprite = tintHex ? getTintedSprite(asset.sprite, tintHex) : asset.sprite;
           if (compositeOp === "lighter") {
             sprite = getAdditiveSprite(sprite);
           }
 
-          const drawX = (asset.flipH ? asset.x - sprite.width : -asset.x) + fxOff + dirOffX;
-          const drawY = (asset.flipV ? asset.y - sprite.height : -asset.y) + fyOff + dirOffY;
+          const lx = hasLayerX && asset.x === 0 ? layerX : 0;
+          const ly = hasLayerY && asset.y === 0 ? layerY : 0;
+          const drawX = (asset.flipH ? asset.x - sprite.width : -asset.x) + lx + fxOff + dirOffX;
+          const drawY = (asset.flipV ? asset.y - sprite.height : -asset.y) + ly + fyOff + dirOffY;
 
           return {
             sprite,
@@ -2300,6 +2420,7 @@ window.SwfViewer = (() => {
     let docKeyFn = null;
     let winBlurFn = null;
     let badgeBlobUrl = null;
+    let customBlobUrl = null;
     const ac = new AbortController();
 
     function revokeBadgeUrl() {
@@ -2310,6 +2431,17 @@ window.SwfViewer = (() => {
           // ignore
         }
         badgeBlobUrl = null;
+      }
+    }
+
+    function revokeCustomUrl() {
+      if (customBlobUrl) {
+        try {
+          URL.revokeObjectURL(customBlobUrl);
+        } catch {
+          // ignore
+        }
+        customBlobUrl = null;
       }
     }
 
@@ -2389,6 +2521,7 @@ window.SwfViewer = (() => {
         extraPanel.replaceChildren();
       }
       revokeBadgeUrl();
+      revokeCustomUrl();
     }
 
     if (!canvas || !buildSwfUrl(item)) {
@@ -2411,8 +2544,10 @@ window.SwfViewer = (() => {
         const tagFrames = {};
         const hiddenLayers = new Set();
         let badgeImage = null;
+        let customImage = null;
         let showWiredEmblem = false;
         let badgeSeq = 0;
+        let customSeq = 0;
 
         function getSceneOpts() {
           return {
@@ -2421,6 +2556,7 @@ window.SwfViewer = (() => {
             tagFrames,
             hiddenLayers,
             badgeImage,
+            customImage,
             showWiredEmblem,
           };
         }
@@ -3362,6 +3498,71 @@ window.SwfViewer = (() => {
 
             row.append(inp, goBtn, clrBtn);
             sec.append(lbl, row, msg);
+            settingsPane.append(sec);
+          }
+
+          if (sTags.thumbnail || sTags.brandedImage) {
+            const sec = document.createElement("div");
+            sec.className = "ep-sec";
+            const lbl = document.createElement("span");
+            lbl.className = "ep-title";
+            lbl.textContent = sTags.thumbnail ? "Ekran / çerçeve görseli" : "Pano görseli";
+            const fileInp = document.createElement("input");
+            fileInp.type = "file";
+            fileInp.accept = "image/*";
+            fileInp.hidden = true;
+            const row = document.createElement("div");
+            row.className = "ep-row";
+            const pickBtn = document.createElement("button");
+            pickBtn.type = "button";
+            pickBtn.className = "ep-file-btn";
+            pickBtn.textContent = "Görsel seç";
+            const clrBtn = document.createElement("button");
+            clrBtn.type = "button";
+            clrBtn.className = "ep-clr";
+            clrBtn.textContent = "×";
+            clrBtn.title = "Görseli temizle";
+            const msg = document.createElement("small");
+            msg.className = "ep-msg";
+
+            pickBtn.onclick = () => fileInp.click();
+            fileInp.onchange = async () => {
+              const file = fileInp.files && fileInp.files[0];
+              if (!file) return;
+              const seq = ++customSeq;
+              msg.textContent = "Yükleniyor…";
+              try {
+                const nextUrl = URL.createObjectURL(file);
+                const img = new Image();
+                await new Promise((resolve, reject) => {
+                  img.onload = resolve;
+                  img.onerror = reject;
+                  img.src = nextUrl;
+                });
+                if (destroyed || seq !== customSeq) {
+                  URL.revokeObjectURL(nextUrl);
+                  return;
+                }
+                revokeCustomUrl();
+                customBlobUrl = nextUrl;
+                customImage = img;
+                msg.textContent = file.name.slice(0, 26);
+                applyExtraChange();
+              } catch {
+                if (!destroyed && seq === customSeq) msg.textContent = "Görsel yüklenemedi.";
+              }
+            };
+            clrBtn.onclick = () => {
+              fileInp.value = "";
+              ++customSeq;
+              revokeCustomUrl();
+              customImage = null;
+              msg.textContent = "";
+              applyExtraChange();
+            };
+
+            row.append(pickBtn, clrBtn);
+            sec.append(lbl, fileInp, row, msg);
             settingsPane.append(sec);
           }
 

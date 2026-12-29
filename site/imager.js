@@ -263,9 +263,10 @@ window.showItem=(item,h,current)=>{
 window.setRelated=data=>{
   const box=$("related");
   if(!box)return;
+  const sameVariants=Array.isArray(data?.sameVariants)?data.sameVariants:[];
   const sameLine=Array.isArray(data?.sameLine)?data.sameLine:[];
   const sameRev=Array.isArray(data?.sameRev)?data.sameRev:[];
-  if(!sameLine.length&&!sameRev.length){
+  if(!sameVariants.length&&!sameLine.length&&!sameRev.length){
     box.hidden=true;
     box.replaceChildren();
     return;
@@ -278,10 +279,10 @@ window.setRelated=data=>{
   tabs.className="ep-tabs";
   const strip=document.createElement("div");
   strip.className="rel-strip";
-  let active=sameLine.length?"line":"rev";
+  let active=sameVariants.length?"var":sameLine.length?"line":"rev";
   const tabBtns=[];
   const drawStrip=()=>{
-    const list=active==="line"?sameLine:sameRev;
+    const list=active==="var"?sameVariants:active==="line"?sameLine:sameRev;
     strip.replaceChildren();
     for(const it of list){
       const card=document.createElement("button");
@@ -300,6 +301,11 @@ window.setRelated=data=>{
     }
     for(const t of tabBtns)t.el.setAttribute("aria-pressed",String(t.id===active));
   };
+  if(sameVariants.length){
+    const b=document.createElement("button");b.type="button";b.textContent=`Renkler (${sameVariants.length})`;
+    b.onclick=()=>{active="var";drawStrip()};
+    tabs.append(b);tabBtns.push({id:"var",el:b});
+  }
   if(sameLine.length){
     const b=document.createElement("button");b.type="button";b.textContent=`Aynı seri (${sameLine.length})`;
     b.onclick=()=>{active="line";drawStrip()};

@@ -439,17 +439,25 @@ async function get(path,signal,cache='force-cache'){
  return response.json()
 }
 function getRelatedMobis(r){
- const sameLine=[],sameRev=[]
+ const sameVariants=[],sameLine=[],sameRev=[]
+ const base=String(r.classname||'').split('*')[0]
  const fl=r.furniline&&r.furniline!=='∅'?r.furniline:null
  const rv=r.revision
  for(let i=0;i<rows.length;i++){
   const o=rows[i]
   if(o.key===r.key)continue
+  if(base&&String(o.classname||'').split('*')[0]===base&&sameVariants.length<36){
+   sameVariants.push({key:o.key,name:o.name||o.classname,classname:o.classname,revision:o.revision})
+  }
   if(fl&&o.furniline===fl&&sameLine.length<24)sameLine.push({key:o.key,name:o.name||o.classname,classname:o.classname,revision:o.revision})
   if(rv!=null&&o.revision===rv&&sameRev.length<24)sameRev.push({key:o.key,name:o.name||o.classname,classname:o.classname,revision:o.revision})
-  if((!fl||sameLine.length>=24)&&(rv==null||sameRev.length>=24))break
  }
- return {sameLine,sameRev}
+ sameVariants.sort((a,b)=>{
+  const na=Number(String(a.classname).split('*')[1]),nb=Number(String(b.classname).split('*')[1])
+  if(Number.isFinite(na)&&Number.isFinite(nb))return na-nb
+  return tr.compare(a.classname,b.classname)
+ })
+ return {sameVariants,sameLine,sameRev}
 }
 let frameLoaded=false
 $('detail').onclose=()=>{detailRequest?.abort();detailIdx=-1;frameLoaded=false;syncDetailNav();document.querySelector('iframe').removeAttribute('src');$('detailIcon').replaceChildren()}
@@ -499,7 +507,7 @@ async function detail(r){
    }
    startFrame()
   }
-  frame.src='imager.html?embed=1&v=swf26'
+  frame.src='imager.html?embed=1&v=swf28'
  }
 
  if(window.SwfViewer?.prefetchSwf){
