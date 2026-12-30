@@ -25,7 +25,7 @@ def build(output):
             buckets[bucket][key] = item
             code = item.get("classname") or ""
             if code in targets and "roomdeal" not in code.lower():
-                icons[code] = item.get("revision")
+                icons[code] = [item.get("revision"), key]
         write(output / "icons" / f"{hotel}.json", icons)
         for bucket, rows in buckets.items():
             write(output / "furni" / hotel / f"{bucket}.json", rows)

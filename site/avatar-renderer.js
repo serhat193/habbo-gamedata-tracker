@@ -7,7 +7,7 @@
  * ============================================================================ */
 window.AvatarRenderer = (() => {
   const MAX_CONCURRENT = 12;
-  const SWF_CACHE_LIMIT = 100;
+  const SWF_CACHE_LIMIT = 220;
   const MAX_SWF_BYTES = 12 * 1024 * 1024;
   const MAX_INFLATED_BYTES = 24 * 1024 * 1024;
   const MAX_IMAGE_DIM = 2048;
@@ -18,6 +18,10 @@ window.AvatarRenderer = (() => {
   const MAP_IDB_NAME = "habbo-avatar-map-cache";
   const MAP_IDB_STORE = "maps";
   const MAP_IDB_VERSION = 1;
+  const SWF_IDB_NAME = "habbo-avatar-swf-cache";
+  const SWF_IDB_STORE = "swfs";
+  const SWF_IDB_VERSION = 1;
+  const SWF_IDB_MAX_ENTRIES = 400;
   const ATLAS_CELL = 56;
 
   const textDecoder = new TextDecoder("utf-8");
@@ -214,6 +218,34 @@ window.AvatarRenderer = (() => {
 
   const mapDbPromise = openDb(MAP_IDB_NAME, MAP_IDB_STORE, MAP_IDB_VERSION);
   const thumbDbPromise = openDb(THUMB_IDB_NAME, THUMB_IDB_STORE, THUMB_IDB_VERSION);
+  const swfDbPromise = openDb(SWF_IDB_NAME, SWF_IDB_STORE, SWF_IDB_VERSION);
+  let swfPruneChecked = false;
+
+  async function pruneSwfDb() {
+    if (swfPruneChecked) return;
+    swfPruneChecked = true;
+    const db = await swfDbPromise;
+    if (!db) return;
+    try {
+      const tx = db.transaction(SWF_IDB_STORE, "readwrite");
+      const os = tx.objectStore(SWF_IDB_STORE);
+      const countReq = os.count();
+      countReq.onsuccess = () => {
+        let toDelete = (countReq.result || 0) - SWF_IDB_MAX_ENTRIES;
+        if (toDelete <= 0) return;
+        const curReq = os.openCursor();
+        curReq.onsuccess = () => {
+          const cursor = curReq.result;
+          if (!cursor || toDelete <= 0) return;
+          cursor.delete();
+          toDelete--;
+          cursor.continue();
+        };
+      };
+    } catch {
+      // Sessizce geç
+    }
+  }
 
   async function idbGet(dbPromise, store, key) {
     const db = await dbPromise;
@@ -531,8 +563,13 @@ window.AvatarRenderer = (() => {
     if (swfInflight.has(key)) return swfInflight.get(key);
 
     const p = enqueue(async () => {
-      const url = clientUrl + encodeURIComponent(libId) + ".swf";
-      const buf = await fetchWithTimeout(url);
+      let buf = await idbGet(swfDbPromise, SWF_IDB_STORE, key);
+      if (!buf) {
+        const url = clientUrl + encodeURIComponent(libId) + ".swf";
+        buf = await fetchWithTimeout(url);
+        idbPut(swfDbPromise, SWF_IDB_STORE, key, buf);
+        pruneSwfDb();
+      }
       const parsed = await parseAvatarSwf(buf, libId);
       if (swfCache.size >= SWF_CACHE_LIMIT) {
         const first = swfCache.keys().next().value;
@@ -581,7 +618,7 @@ window.AvatarRenderer = (() => {
             }
             posMaps[cat] = m;
           }
-          return { fmt, v: data.v || "1", cell: data.cell || ATLAS_CELL, cols: data.cols || 16, posMaps };
+          return { fmt, v: data.v || "1", cell: data.cell || ATLAS_CELL, cols: data.cols || 16, posMaps, hi: data.hi || null };
         })
         .catch(() => null);
     }
@@ -642,6 +679,23 @@ window.AvatarRenderer = (() => {
     return libs;
   }
 
+  function parseAvatarActionsXml(xmlText) {
+    const out = { crr: {}, drk: {} };
+    const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    if (doc.querySelector("parsererror")) return out;
+    for (const actEl of doc.querySelectorAll("action")) {
+      const aid = actEl.getAttribute("id");
+      const target = aid === "CarryItem" ? out.crr : aid === "UseItem" ? out.drk : null;
+      if (!target) continue;
+      for (const p of actEl.querySelectorAll("param")) {
+        const id = p.getAttribute("id");
+        const val = p.getAttribute("value");
+        if (id && val) target[id] = val;
+      }
+    }
+    return out;
+  }
+
   /* ------------------------------------------------------------------------
    * Habbo İskelet / Çizim Sırası Sabitleri
    * ------------------------------------------------------------------------ */
@@ -656,7 +710,8 @@ window.AvatarRenderer = (() => {
   // Simetrik 3B çizim sırası: tüm sağ/sol çiftleri (kol, kol ağzı, aksesuar, pet)
   // ve aynalı yönler (4=2, 5=1, 6=0) aynı anatomik kuraldan otomatik üretilir.
   const ORD_L = ["lh", "ls", "lc", "mcl", "ptl", "li"];
-  const ORD_R = ["rh", "rs", "rc", "mcr", "ptr", "ri"];
+  const ORD_R = ["ri", "rh", "rs", "rc", "mcr", "ptr"];
+  const ORD_R_FRONT = ["rh", "rs", "rc", "mcr", "ptr", "ri"];
   const ORD_T = ["bd", "sh", "lg", "ch", "cp", "cc", "wa", "ca", "mc", "pt"];
   const ORD_H = ["hd", "fc", "ey", "hr", "hrb", "ha", "he", "ea", "fa"];
   const DRAW_ORDER = {
@@ -664,10 +719,10 @@ window.AvatarRenderer = (() => {
     1: ["mcu", ...ORD_L, ...ORD_T, ...ORD_H, ...ORD_R, "mco"],
     2: ["mcu", ...ORD_L, ...ORD_T, ...ORD_H, ...ORD_R, "mco"],
     3: ["mcu", ...ORD_T, ...ORD_L, ...ORD_R, ...ORD_H, "mco"],
-    4: ["mcu", ...ORD_R, ...ORD_T, ...ORD_H, ...ORD_L, "mco"],
-    5: ["mcu", ...ORD_R, ...ORD_T, ...ORD_H, ...ORD_L, "mco"],
-    6: ["mcu", ...ORD_R, ...ORD_T, ...ORD_L, ...ORD_H, "mco"],
-    7: ["mcu", ...ORD_T, ...ORD_L, ...ORD_R, ...ORD_H, "mco"],
+    4: ["mcu", ...ORD_R_FRONT, ...ORD_T, ...ORD_H, ...ORD_L, "mco"],
+    5: ["mcu", ...ORD_R_FRONT, ...ORD_T, ...ORD_H, ...ORD_L, "mco"],
+    6: ["mcu", ...ORD_R_FRONT, ...ORD_T, ...ORD_L, ...ORD_H, "mco"],
+    7: ["mcu", ...ORD_T, ...ORD_L, ...ORD_R_FRONT, ...ORD_H, "mco"],
   };
 
   const WLK_HEAD_DY = [0, 1, 0, 1];
@@ -763,6 +818,28 @@ window.AvatarRenderer = (() => {
     }
     const partToLib = buildPartToLib(libsObj);
 
+    let actionParams = await idbGet(mapDbPromise, MAP_IDB_STORE, "actions:" + clientUrl);
+    if (!actionParams || !actionParams.crr || !actionParams.drk) {
+      try {
+        const actBuf = await fetchWithTimeout(clientUrl + "HabboAvatarActions.xml", 15000);
+        actionParams = parseAvatarActionsXml(textDecoder.decode(actBuf));
+        idbPut(mapDbPromise, MAP_IDB_STORE, "actions:" + clientUrl, actionParams);
+      } catch {
+        actionParams = { crr: {}, drk: {} };
+      }
+    }
+
+    function resolveHanditemSpriteId(rawId, isDrink) {
+      const key = String(rawId);
+      const mapped =
+        (isDrink ? actionParams.drk[key] : null) ||
+        actionParams.crr[key] ||
+        actionParams.drk[key] ||
+        actionParams.crr.default ||
+        key;
+      return Number(mapped) || rawId;
+    }
+
     function getColorHex(stype, colorId) {
       const st = settypes[stype];
       if (!st) return null;
@@ -804,16 +881,13 @@ window.AvatarRenderer = (() => {
       return Boolean(lib && (lib.assets.has(name) || lib.aliases.has(name)));
     }
 
-    function countAssetFrames(lib, action, ptype, pid, dir) {
-      if (!lib) return 1;
-      let prefix = `h_${action}_${ptype}_${pid}_${dir}_`;
-      if (!hasAssetKey(lib, prefix + "0")) {
-        prefix = `h_std_${ptype}_${pid}_${dir}_`;
-        if (!hasAssetKey(lib, prefix + "0")) return 1;
-      }
+    function countExactFrames(lib, act, ptype, pid, d) {
+      if (!lib) return 0;
+      const prefix = `h_${act}_${ptype}_${pid}_${d}_`;
+      if (!hasAssetKey(lib, prefix + "0")) return 0;
       let n = 0;
       while (n < 32 && hasAssetKey(lib, prefix + n)) n++;
-      return Math.max(1, n);
+      return n;
     }
 
     async function getAsset(lib, action, ptype, pid, dir, frame) {
@@ -888,7 +962,9 @@ window.AvatarRenderer = (() => {
       }
 
       if (!headOnly && action !== "lay" && (carry > 0 || drink > 0)) {
-        activeParts.push({ setType: "ri", type: "ri", id: drink > 0 ? drink : carry, colorable: false, colorHex: null, index: 0 });
+        const isDrink = drink > 0;
+        const riId = resolveHanditemSpriteId(isDrink ? drink : carry, isDrink);
+        activeParts.push({ setType: "ri", type: "ri", id: riId, colorable: false, colorHex: null, index: 0 });
       }
       if (!headOnly && action !== "lay" && sign >= 0) {
         activeParts.push({ setType: "li", type: "li", id: sign, colorable: false, colorHex: null, index: 0 });
@@ -925,7 +1001,12 @@ window.AvatarRenderer = (() => {
       const ctx = baseCanvas.getContext("2d");
       ctx.imageSmoothingEnabled = false;
 
-      const drawOrder = DRAW_ORDER[effBaseDir] || DRAW_ORDER[2];
+      let drawOrder = DRAW_ORDER[effBaseDir] || DRAW_ORDER[2];
+      if (effBaseDir === 3 && (carry > 0 || drink > 0)) {
+        drawOrder = ["mcu", ...ORD_T, ...ORD_L, ...ORD_H, ...ORD_R, "mco"];
+      } else if (effBaseDir === 4 && drink > 0) {
+        drawOrder = ["mcu", ...ORD_T, ...ORD_H, ...ORD_R_FRONT, ...ORD_L, "mco"];
+      }
       const byType = new Map();
       for (const ap of activeParts) {
         if (headOnly && !HEAD_TYPES.has(ap.type)) continue;
@@ -952,15 +1033,17 @@ window.AvatarRenderer = (() => {
         let partFrame = 0;
 
         if (isHead) {
-          if (slotType === "fc") {
+          if (isLay) {
+            partAction = "lay";
+            partFrame = 0;
+          } else if (slotType === "fc") {
             const gKey = gesture === "eyb" ? "std" : gesture;
-            partAction = isLay ? (LAY_GESTURE_MAP[gKey] || "lay") : gKey;
+            partAction = gKey;
             partFrame = gesture === "spk" ? targetFrame % 2 : 0;
           } else if (slotType === "ey") {
-            const eyeAct = gesture === "agr" || gesture === "srp" || gesture === "eyb" ? gesture : "std";
-            partAction = isLay ? (LAY_GESTURE_MAP[eyeAct] || "lay") : eyeAct;
+            partAction = gesture === "agr" || gesture === "srp" || gesture === "eyb" ? gesture : "std";
           } else {
-            partAction = isLay ? "lay" : "std";
+            partAction = "std";
           }
         } else if (slotType === "ri") {
           partAction = drink > 0 ? "drk" : "crr";
@@ -968,7 +1051,7 @@ window.AvatarRenderer = (() => {
         } else if (slotType === "li") {
           partAction = "sig";
         } else if (LEFT_ARM_TYPES.has(slotType)) {
-          if (wave) { partAction = "wav"; partFrame = targetFrame % 2; }
+          if (wave && !isLay) { partAction = "wav"; partFrame = targetFrame % 2; }
           else if (sign >= 0 && !isLay) partAction = "sig";
           else if (action === "wlk") { partAction = "wlk"; partFrame = targetFrame % 4; }
           else partAction = isLay ? "lay" : (isSit ? "sit" : "std");
@@ -990,14 +1073,99 @@ window.AvatarRenderer = (() => {
           const lid = getPartLibId(ap.type, ap.id, ap.setType, ap.fallbackLib);
           const lib = lid ? loadedLibs.get(lid) : null;
           if (!lib) continue;
-          const availFrames = countAssetFrames(lib, partAction, assetPartType, ap.id, assetDir);
-          const altFrames = availFrames <= 1 && assetPartType !== ap.type ? countAssetFrames(lib, partAction, ap.type, ap.id, assetDir) : 1;
-          const fc = Math.max(availFrames, altFrames);
-          if (fc > 1) totalFrames = Math.min(64, lcm(totalFrames, fc));
-          const effFrame = fc > 1 ? targetFrame % fc : partFrame;
-          const asset =
-            (await getAsset(lib, partAction, assetPartType, ap.id, assetDir, effFrame)) ||
-            (assetPartType !== ap.type ? await getAsset(lib, partAction, ap.type, ap.id, assetDir, effFrame) : null);
+
+          // Habbo SWF'lerinde wav/sig/crr/drk gibi asimetrik aksiyonların dir 4,5,6
+          // için doğrudan (aynalanmamış) kareleri bulunur; önce doğrudan yönü dene.
+          // - wav sırasında mcl/ptl için doğrudan wav karesi yoksa std'ye/aynaya düşme (el eşyası gizlensin).
+          // - sig (tabela) sırasında ls/lc/mcl/ptl için wav karesi (0. kare, sabit) kullanılır.
+          // - lay modunda asla std'ye düşme (yatış karesi olmayan dikey parçalar havada kalmasın).
+          const candidates = [];
+          if (partAction === "wav" && (slotType === "mcl" || slotType === "ptl")) {
+            candidates.push({ act: "wav", ptype: slotType, d: effDir, useFlip: false });
+          } else if (partAction === "sig" && (slotType === "mcl" || slotType === "ptl")) {
+            candidates.push({ act: "sig", ptype: slotType, d: effDir, useFlip: false });
+            candidates.push({ act: "wav", ptype: slotType, d: effDir, useFlip: false });
+          } else if (partAction === "sig" && LEFT_ARM_TYPES.has(slotType)) {
+            candidates.push({ act: "sig", ptype: slotType, d: effDir, useFlip: false });
+            candidates.push({ act: "wav", ptype: slotType, d: effDir, useFlip: false });
+            if (flipBody) {
+              candidates.push({ act: "sig", ptype: assetPartType, d: assetDir, useFlip: true });
+              candidates.push({ act: "wav", ptype: assetPartType, d: assetDir, useFlip: true });
+            }
+            candidates.push({ act: "std", ptype: slotType, d: effDir, useFlip: false });
+            if (flipBody) {
+              candidates.push({ act: "std", ptype: assetPartType, d: assetDir, useFlip: true });
+            }
+          } else if (isLay) {
+            candidates.push({ act: partAction, ptype: slotType, d: effDir, useFlip: false });
+            if (flipBody) {
+              candidates.push({ act: partAction, ptype: assetPartType, d: assetDir, useFlip: true });
+            }
+            if (partAction !== "lay") {
+              candidates.push({ act: "lay", ptype: slotType, d: effDir, useFlip: false });
+              if (flipBody) {
+                candidates.push({ act: "lay", ptype: assetPartType, d: assetDir, useFlip: true });
+              }
+            }
+          } else {
+            candidates.push({ act: partAction, ptype: slotType, d: effDir, useFlip: false });
+            if (flipBody) {
+              candidates.push({ act: partAction, ptype: assetPartType, d: assetDir, useFlip: true });
+            }
+            if (partAction !== "std") {
+              candidates.push({ act: "std", ptype: slotType, d: effDir, useFlip: false });
+              if (flipBody) {
+                candidates.push({ act: "std", ptype: assetPartType, d: assetDir, useFlip: true });
+              }
+            }
+          }
+
+          let chosen = null;
+          let fc = 0;
+          for (const c of candidates) {
+            const count = countExactFrames(lib, c.act, c.ptype, ap.id, c.d);
+            if (count > 0) {
+              chosen = c;
+              fc = count;
+              break;
+            }
+          }
+
+          let asset = null;
+          let useFlip = flipBody;
+          if (chosen) {
+            const freezeSig = partAction === "sig" && chosen.act === "wav";
+            if (!freezeSig && fc > 1) totalFrames = Math.min(64, lcm(totalFrames, fc));
+            const effFrame = !freezeSig && fc > 1 ? targetFrame % fc : 0;
+            asset =
+              (await resolveAsset(lib, `h_${chosen.act}_${chosen.ptype}_${ap.id}_${chosen.d}_${effFrame}`)) ||
+              (await resolveAsset(lib, `h_${chosen.act}_${chosen.ptype}_${ap.id}_${chosen.d}_0`));
+            useFlip = chosen.useFlip;
+          }
+          if (!asset && ap.type === "ri") {
+            for (const act of ["crr", "drk", "std"]) {
+              const directRi = await resolveAsset(lib, `h_${act}_ri_${ap.id}_${effDir}_0`);
+              if (directRi) { asset = directRi; useFlip = false; break; }
+              if (flipBody) {
+                const flippedRi = await resolveAsset(lib, `h_${act}_ri_${ap.id}_${assetDir}_0`);
+                if (flippedRi) { asset = flippedRi; useFlip = true; break; }
+              }
+              const fallbackRi = await resolveAsset(lib, `h_${act}_ri_${ap.id}_2_0`);
+              if (fallbackRi) { asset = fallbackRi; useFlip = flipBody; break; }
+            }
+          }
+          if (!asset && ap.type === "li") {
+            const directLi = await resolveAsset(lib, `h_sig_li_${ap.id}_${effDir}_0`);
+            if (directLi) { asset = directLi; useFlip = false; }
+            else if (flipBody) {
+              const flippedLi = await resolveAsset(lib, `h_sig_li_${ap.id}_${assetDir}_0`);
+              if (flippedLi) { asset = flippedLi; useFlip = true; }
+            }
+            if (!asset) {
+              const fallbackLi = await resolveAsset(lib, `h_sig_li_${ap.id}_2_0`);
+              if (fallbackLi) { asset = fallbackLi; useFlip = flipBody; }
+            }
+          }
           if (!asset) continue;
 
           const src =
@@ -1007,7 +1175,7 @@ window.AvatarRenderer = (() => {
 
           const sw = src.width;
           const sh = src.height;
-          const doFlipH = flipBody !== asset.fliph;
+          const doFlipH = useFlip !== asset.fliph;
           const doFlipV = Boolean(asset.flipv);
 
           let extraY = 0;
@@ -1212,7 +1380,13 @@ window.AvatarRenderer = (() => {
       const liveJobs = new Map();
       const pending = [];
       const tileMeta = new WeakMap(); // button el -> { canvas, layers }
+      let paintObserver = null;
+      let gridEl = null;
+      let currentHex1 = null;
+      let currentHex2 = null;
+      let recolorVer = 0;
       const liveTiles = new Set();
+      const visibleTiles = new Set();
       let running = 0;
 
       function pump(myGen) {
@@ -1230,27 +1404,62 @@ window.AvatarRenderer = (() => {
         }
       }
 
-      function applyLayers(el, canvas, layers, hex1, hex2) {
-        tileMeta.set(el, { canvas, layers });
-        liveTiles.add(el);
-        drawLayeredTileToCanvas(canvas, layers, hex1, hex2);
+      function paintIfNeeded(el) {
+        const m = tileMeta.get(el);
+        if (!m || m.paintedVer === recolorVer) return;
+        drawLayeredTileToCanvas(m.canvas, m.layers, currentHex1, currentHex2);
+        m.paintedVer = recolorVer;
         el.classList.remove("is-loading");
       }
 
+      function ensurePaintObserver(myGen) {
+        if (paintObserver) return paintObserver;
+        paintObserver = new IntersectionObserver(
+          (entries) => {
+            if (myGen !== gen) return;
+            for (const entry of entries) {
+              const el = entry.target;
+              if (entry.isIntersecting) {
+                visibleTiles.add(el);
+                paintIfNeeded(el);
+              } else {
+                visibleTiles.delete(el);
+              }
+            }
+          },
+          { root: gridEl, rootMargin: "160px 0px" }
+        );
+        return paintObserver;
+      }
+
+      function applyLayers(el, canvas, layers, myGen) {
+        tileMeta.set(el, { canvas, layers, paintedVer: 0 });
+        liveTiles.add(el);
+        el.classList.remove("is-loading");
+        ensurePaintObserver(myGen).observe(el);
+      }
+
       function recolorAll(hex1, hex2) {
-        for (const el of liveTiles) {
+        currentHex1 = hex1;
+        currentHex2 = hex2;
+        recolorVer++;
+        for (const el of visibleTiles) {
           if (!el.isConnected) {
-            liveTiles.delete(el);
+            visibleTiles.delete(el);
             continue;
           }
-          const m = tileMeta.get(el);
-          if (!m) continue;
-          drawLayeredTileToCanvas(m.canvas, m.layers, hex1, hex2);
+          paintIfNeeded(el);
         }
       }
 
       function prepareCategory(catKey, items, hex1, hex2) {
         const myGen = gen;
+        currentHex1 = hex1;
+        currentHex2 = hex2;
+        recolorVer++;
+        gridEl = items.length ? items[0].el.closest(".av-part-grid") : null;
+        ensurePaintObserver(myGen);
+
         loadAtlasIndex().then(async (idx) => {
           if (!idx || myGen !== gen) return;
           const posMap = idx.posMaps[catKey];
@@ -1259,6 +1468,7 @@ window.AvatarRenderer = (() => {
           if (!img || myGen !== gen) return;
           const cell = idx.cell;
           const cols = idx.cols;
+          const po = ensurePaintObserver(myGen);
           for (const it of items) {
             const pairList = posMap.get(it.setObj.id);
             if (!pairList || !pairList.length) continue;
@@ -1270,7 +1480,9 @@ window.AvatarRenderer = (() => {
               sh: cell,
               ch: it.setObj.col ? pr.ch : 0,
             }));
-            applyLayers(it.el, it.canvas, layers, hex1, hex2);
+            tileMeta.set(it.el, { canvas: it.canvas, layers, paintedVer: 0 });
+            liveTiles.add(it.el);
+            po.observe(it.el);
           }
         });
 
@@ -1290,8 +1502,7 @@ window.AvatarRenderer = (() => {
                 it.el,
                 it.canvas,
                 cachedLayers.map((cl) => ({ src: cl.src, sx: 0, sy: 0, sw: ATLAS_CELL, sh: ATLAS_CELL, ch: it.setObj.col ? cl.ch : 0 })),
-                hex1,
-                hex2
+                myGen
               );
             } else {
               missingKeys.push(k);
@@ -1334,8 +1545,7 @@ window.AvatarRenderer = (() => {
                     it.el,
                     it.canvas,
                     loaded.map((cl) => ({ src: cl.src, sx: 0, sy: 0, sw: ATLAS_CELL, sh: ATLAS_CELL, ch: it.setObj.col ? cl.ch : 0 })),
-                    hex1,
-                    hex2
+                    myGen
                   );
                 })
                 .catch(() => {});
@@ -1362,8 +1572,7 @@ window.AvatarRenderer = (() => {
                   it.el,
                   it.canvas,
                   built.map((cl) => ({ src: cl.src, sx: 0, sy: 0, sw: ATLAS_CELL, sh: ATLAS_CELL, ch: it.setObj.col ? cl.ch : 0 })),
-                  hex1,
-                  hex2
+                  myGen
                 );
                 Promise.all(
                   built.map((cl) => new Promise((res) => cl.src.toBlob((b) => res(b ? { ch: cl.ch, blob: b } : null), "image/png")))
@@ -1385,12 +1594,45 @@ window.AvatarRenderer = (() => {
           observer.disconnect();
           observer = null;
         }
+        if (paintObserver) {
+          paintObserver.disconnect();
+          paintObserver = null;
+        }
+        gridEl = null;
         liveJobs.clear();
         pending.length = 0;
         liveTiles.clear();
+        visibleTiles.clear();
       }
 
       return { prepareCategory, recolorAll, reset };
+    }
+
+    let atlasPreloadStarted = false;
+    function preloadAtlases(catKeys) {
+      if (atlasPreloadStarted || !Array.isArray(catKeys) || !catKeys.length) return;
+      atlasPreloadStarted = true;
+      loadAtlasIndex().then((idx) => {
+        if (!idx) return;
+        const queueCats = catKeys.filter((c) => idx.posMaps && idx.posMaps[c]);
+        let i = 0;
+        const next = () => {
+          if (i >= queueCats.length) return;
+          const cat = queueCats[i++];
+          loadAtlasImage(cat, idx.v).finally(() => {
+            if (typeof requestIdleCallback === "function") {
+              requestIdleCallback(next, { timeout: 1200 });
+            } else {
+              setTimeout(next, 120);
+            }
+          });
+        };
+        if (typeof requestIdleCallback === "function") {
+          requestIdleCallback(next, { timeout: 1500 });
+        } else {
+          setTimeout(next, 400);
+        }
+      });
     }
 
     return {
@@ -1399,6 +1641,9 @@ window.AvatarRenderer = (() => {
       settypes,
       setByTypeAndId,
       getColorHex,
+      resolveHanditemSpriteId,
+      loadAtlasIndex,
+      preloadAtlases,
       getAnimationFrameCount,
       renderFrame,
       exportPngBlob,

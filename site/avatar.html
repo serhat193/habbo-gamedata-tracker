@@ -93,9 +93,19 @@
           </select>
         </div>
         <div class="av-opt-row">
-          <label class="av-opt-label" for="handitemSel">Eşya</label>
+          <label class="av-opt-label" for="handitemBtn">Eşya</label>
           <div class="av-inline-pair">
-            <select id="handitemSel"><option value="0">Yok</option></select>
+            <div class="av-hi-picker" id="handitemPicker">
+              <button type="button" id="handitemBtn" class="av-hi-btn" aria-haspopup="listbox" aria-expanded="false">
+                <span class="av-hi-ico" id="handitemBtnIco" aria-hidden="true"></span>
+                <span class="av-hi-label" id="handitemBtnLabel">Yok</span>
+                <svg class="av-hi-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div id="handitemMenu" class="av-hi-menu" hidden>
+                <input id="handitemSearch" class="av-hi-search" type="search" placeholder="Eşya ara…" autocomplete="off">
+                <div id="handitemList" class="av-hi-list" role="listbox" aria-label="Eşya listesi"></div>
+              </div>
+            </div>
             <div class="av-seg av-seg-sm" id="handModeSeg" role="group" aria-label="Tutuş şekli">
               <button type="button" data-mode="crr" aria-pressed="true">Tut</button>
               <button type="button" data-mode="drk" aria-pressed="false">İç</button>
@@ -103,7 +113,7 @@
           </div>
         </div>
         <div class="av-opt-row">
-          <label class="av-opt-label" for="signSel">İşaret</label>
+          <label class="av-opt-label" for="signSel">Tabela</label>
           <select id="signSel">
             <option value="-1">Yok</option>
             <option value="0">0</option><option value="1">1</option><option value="2">2</option>
@@ -150,7 +160,22 @@
         <button type="button" data-g="M" aria-pressed="false">E</button>
         <button type="button" data-g="F" aria-pressed="false">K</button>
       </div>
-      <button type="button" id="hcToggle" class="av-chip-btn" aria-pressed="false" title="Sadece HC parçaları göster">HC</button>
+      <div class="av-tag-picker" id="tagFilterPicker">
+        <button type="button" id="tagFilterBtn" class="av-tag-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Tür filtresi">
+          <span id="tagFilterLabel" class="av-tag-label">Tüm türler</span>
+          <span id="tagFilterBadge" class="av-pill-tag" hidden></span>
+          <svg class="av-hi-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="tagFilterMenu" class="av-tag-menu" role="listbox" aria-label="Tür filtresi" hidden>
+          <button type="button" role="option" class="av-tag-opt" data-tag="all" aria-selected="true"><span>Tüm türler</span></button>
+          <button type="button" role="option" class="av-tag-opt" data-tag="free" aria-selected="false"><span>Ücretsiz</span></button>
+          <button type="button" role="option" class="av-tag-opt" data-tag="hc" aria-selected="false"><span>HC</span><span class="av-pill-tag is-hc">HC</span></button>
+          <button type="button" role="option" class="av-tag-opt" data-tag="rare" aria-selected="false"><span>Nadire</span><span class="av-pill-tag is-rare">RARE</span></button>
+          <button type="button" role="option" class="av-tag-opt" data-tag="ltd" aria-selected="false"><span>LTD</span><span class="av-pill-tag is-ltd">LTD</span></button>
+          <button type="button" role="option" class="av-tag-opt" data-tag="nft" aria-selected="false"><span>Koleksiyonluk</span><span class="av-pill-tag is-nft">NFT</span></button>
+          <button type="button" role="option" class="av-tag-opt" data-tag="other" aria-selected="false"><span>Diğer</span></button>
+        </div>
+      </div>
       <select id="colorFilterSel" aria-label="Renk filtresi">
         <option value="all" selected>Tüm renkler</option>
         <option value="0">Renksiz</option>

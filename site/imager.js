@@ -96,6 +96,9 @@ window.updateProps=(item,current)=>{
       row.append(dt,dd);extraDl.append(row);
     }
   }
+  if(lastHotel&&String(item.specialtype)==="23"&&item.customparams&&lastClothingParams!==String(item.customparams)){
+    renderClothingStrip(item,lastHotel);
+  }
 };
 
 function seedControlIcons(){
@@ -133,9 +136,12 @@ window.addEventListener("pagehide",()=>{activeSwf?.destroy();activeSwf=null;try{
 window.showItem=(item,h,current)=>{
   activeSwf?.destroy();
   activeSwf=null;
+  lastHotel=h||"TR";
   syncThemeFromParent();
   ensurePropsShell();
   seedControlIcons();
+  hideClothPreview();
+  renderClothingStrip(item,lastHotel);
   window.updateProps(item,current);
 
   const image=$("image");
@@ -320,3 +326,158 @@ window.setRelated=data=>{
   box.append(head,strip);
   drawStrip();
 };
+
+const AVATAR_CAT_LABELS={hd:"Yüz",hr:"Saç",ha:"Şapka",he:"Baş aksesuarı",ea:"Gözlük",fa:"Yüz aksesuarı",ch:"Üst",cp:"Desen",cc:"Ceket",ca:"Aksesuar",lg:"Alt",wa:"Kemer",sh:"Ayakkabı",mc:"Özel",pt:"Evcil"};
+const avatarDataCache=new Map();
+let lastHotel="TR";
+let lastClothingParams="";
+let clothingToken=0;
+function hideClothPreview(){
+  const p=$("clothPreview");
+  if(p)p.hidden=true;
+}
+
+function showClothPreview(card,srcCanvas){
+  if(!window.matchMedia?.("(hover: hover)")?.matches)return;
+  const p=$("clothPreview");
+  const dst=p?.querySelector("canvas");
+  if(!p||!dst||!srcCanvas||!(srcCanvas.width>0))return;
+  const ctx=dst.getContext("2d");
+  if(!ctx)return;
+  dst.width=srcCanvas.width;
+  dst.height=srcCanvas.height;
+  ctx.clearRect(0,0,dst.width,dst.height);
+  ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(srcCanvas,0,0);
+  const rect=card.getBoundingClientRect();
+  const boxW=130,boxH=130;
+  let left=rect.left+(rect.width-boxW)/2;
+  left=Math.max(8,Math.min(window.innerWidth-boxW-8,left));
+  const top=rect.top-boxH-8>=8?rect.top-boxH-8:rect.bottom+8;
+  p.style.left=Math.round(left)+"px";
+  p.style.top=Math.round(top)+"px";
+  p.hidden=false;
+}
+
+window.addEventListener("scroll",hideClothPreview,{passive:true});
+
+function getAvatarData(hotel){
+  if(avatarDataCache.has(hotel))return avatarDataCache.get(hotel);
+  const p=fetch("avatar/"+encodeURIComponent(hotel)+".json",{cache:"no-cache"})
+    .then(r=>{if(!r.ok)throw Error(r.status);return r.json()})
+    .then(data=>{
+      const setMap=new Map();
+      for(const [cat,st] of Object.entries(data.settypes||{})){
+        const palette=String(st.palette||"3");
+        for(const s of st.sets||[]){
+          setMap.set(String(s.id),{cat,set:s,palette});
+        }
+      }
+      return {setMap};
+    })
+    .catch(err=>{avatarDataCache.delete(hotel);throw err});
+  avatarDataCache.set(hotel,p);
+  return p;
+}
+
+async function renderClothingStrip(item,hotel){
+  const box=$("clothingStrip");
+  if(!box)return;
+  const token=++clothingToken;
+  if(String(item?.specialtype)!=="23"){
+    lastClothingParams="";
+    box.hidden=true;
+    box.replaceChildren();
+    return;
+  }
+  const rawCp=String(item?.customparams||"").trim();
+  lastClothingParams=rawCp;
+  const ids=[];
+  const seen=new Set();
+  for(const part of rawCp.split(",")){
+    const t=part.trim();
+    if(/^\d+$/.test(t)&&!seen.has(t)){seen.add(t);ids.push(t)}
+  }
+  if(!ids.length){
+    box.hidden=true;
+    box.replaceChildren();
+    return;
+  }
+  try{
+    const {setMap}=await getAvatarData(hotel);
+    if(token!==clothingToken)return;
+    const hits=[];
+    for(const id of ids){
+      const hit=setMap.get(id);
+      if(hit)hits.push({id,...hit});
+    }
+    if(!hits.length){
+      box.hidden=true;
+      box.replaceChildren();
+      return;
+    }
+    const head=document.createElement("div");
+    head.className="cloth-head";
+    const title=document.createElement("span");
+    title.className="cloth-title";
+    title.textContent=`İçerdiği kıyafetler (${hits.length})`;
+    head.append(title);
+
+    const distinctCats=new Map();
+    for(const h of hits)if(!distinctCats.has(h.cat))distinctCats.set(h.cat,h.id);
+    if(distinctCats.size>1){
+      const allWear=[...distinctCats.entries()].map(([c,i])=>`${c}-${i}`).join(",");
+      const allLink=document.createElement("a");
+      allLink.className="cloth-all";
+      allLink.target="_top";
+      allLink.href="avatar.html?hotel="+encodeURIComponent(hotel)+"&wear="+encodeURIComponent(allWear);
+      allLink.textContent="Hepsini dene ↗";
+      head.append(allLink);
+    }
+
+    const strip=document.createElement("div");
+    strip.className="cloth-strip";
+    strip.addEventListener("scroll",hideClothPreview,{passive:true});
+    for(const h of hits){
+      const a=document.createElement("a");
+      a.className="cloth-card";
+      a.target="_top";
+      a.href="avatar.html?hotel="+encodeURIComponent(hotel)+"&wear="+encodeURIComponent(h.cat+"-"+h.id);
+      a.title="Avatar Editörü'nde dene";
+      const cv=document.createElement("canvas");
+      cv.width=56;cv.height=56;
+      a.onmouseenter=()=>showClothPreview(a,cv);
+      a.onmouseleave=hideClothPreview;
+      const meta=document.createElement("span");
+      meta.className="cloth-meta";
+      const catEl=document.createElement("span");
+      catEl.className="cloth-cat";
+      catEl.textContent=AVATAR_CAT_LABELS[h.cat]||h.cat;
+      const subEl=document.createElement("span");
+      subEl.className="cloth-sub";
+      subEl.textContent="#"+h.id;
+      const g=h.set?.g;
+      if(g==="M"||g==="F"){
+        const gb=document.createElement("span");
+        gb.className="cloth-g";
+        gb.textContent=g==="M"?"E":"K";
+        subEl.append(gb);
+      }
+      const cc=!h.set||!h.set.col?0:(Array.isArray(h.set.p)&&h.set.p.some(p=>Number(p[2])===1&&Number(p[3])>=2)?2:1);
+      const cb=document.createElement("span");
+      cb.className="cloth-c";
+      cb.dataset.c=String(cc);
+      cb.textContent=String(cc);
+      cb.title=cc===0?"Renksiz":cc===1?"1 renkli":"2 renkli";
+      subEl.append(cb);
+      meta.append(catEl,subEl);
+      a.append(cv,meta);
+      strip.append(a);
+      drawClothingThumb(cv,h.cat,h.id,h.palette);
+    }
+    box.replaceChildren(head,strip);
+    box.hidden=false;
+  }catch{
+    if(token===clothingToken){box.hidden=true;box.replaceChildren()}
+  }
+}

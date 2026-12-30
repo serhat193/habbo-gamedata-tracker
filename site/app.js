@@ -293,6 +293,10 @@ function showFurniture(entry){
       return;
     }
     const item=current??next??old;
+    if(!item){
+      $("furniInfo").textContent="Mobi bilgileri alınamadı. Kapatıp yeniden dene.";
+      return;
+    }
     $("furniName").textContent=item.name||item.classname;
     $("furniInfo").textContent=[currentHotel,item.classname,"ID "+item.id,"Rev "+item.revision].join(" · ");
     frame.contentWindow.showItem(item,currentHotel,!!current);
@@ -302,19 +306,49 @@ function showFurniture(entry){
   $("furniView").replaceChildren(frame);
   furniModal.showModal();
 }
+function bindFurniture(article,title,entry){
+  title.setAttribute("aria-haspopup","dialog");
+  title.title="Mobi ayrıntılarını aç";
+  article.onclick=e=>{
+    if(e.target.closest("details, .art button")||window.getSelection()?.toString())return;
+    e.preventDefault();
+    showFurniture(entry);
+  };
+}
+const figureCategories={hd:"Yüz",hr:"Saç",ha:"Şapka",he:"Aksesuar",ea:"Gözlük",fa:"Maske",ch:"Üst",cp:"Baskı",cc:"Ceket",ca:"Kolye",lg:"Alt",sh:"Ayakkabı",wa:"Kemer",pt:"Evcil",mc:"Çeşitli"};
+const figureNames=new Map(),figureRequests=new Map();
+function loadFigureNames(h){
+  if(figureNames.has(h))return;
+  if(!figureRequests.has(h)){
+    figureRequests.set(h,get("avatar/"+encodeURIComponent(h)+".json").then(data=>{
+      const names=new Map();
+      for(const [cat,group] of Object.entries(data.settypes||{})){
+        for(const set of group.sets||[]){
+          const name=set.n?.trim();
+          if(name&&!/^(?:\S+ name|\$.*\$)$/i.test(name))names.set("settype:"+cat+":"+set.id,name);
+        }
+      }
+      figureNames.set(h,names);
+    }).catch(()=>{}).finally(()=>figureRequests.delete(h)));
+  }
+  return figureRequests.get(h);
+}
 function row(entry,type){
   const [key,old,next,meta]=entry;
   const article=add(group,"article");
   const obj=next??old;
   const state=types.indexOf(type);
   article.dataset.state=state;
-  const kind=meta?.label||(source==="external_texts"?
+  const outfit=source==="figurepartlist_json"&&/^settype:([a-z]{2,3}):(\d+)$/i.exec(key);
+  const category=outfit?(figureCategories[outfit[1]]||"Kıyafet"):null;
+  const kind=category||meta?.label||(source==="external_texts"?
     key.startsWith("badge_")?"Rozet":key.startsWith("quests.")?
     key.includes(".chain")?"Görev zinciri":"Görev":"Oyun metni":
     ({furnidata:"Mobi",external_variables:"Oyun ayarı",productdata:productKind(key),figurepartlist_json:"Figür"})[source]);
   const icons=source==="productdata"&&kind!=="Oda paketi"?productIcons.get(hotel):null;
   const classname=icons?.has(key)?key:key.replace(/_bd$/i,"");
-  const revision=icons?.get(classname);
+  const match=icons?.get(classname);
+  const [revision,furniKey]=Array.isArray(match)?match:[match];
   artwork.mount(article,key,Number.isInteger(revision)?{classname,revision}:obj,source,kind+" · "+(meta?.code||obj.classname||key));
   const head=add(article,"div","","rowhead");
   add(head,"span",source==="external_texts"?textTitle(key,kind):kind,"kind").title=key;
@@ -331,6 +365,14 @@ function row(entry,type){
       }else compare(body,old,next,true);
     }
   }else if(source==="productdata"){
+    if(furniKey){
+      const title=document.createElement("button");
+      title.className="kind";
+      title.textContent=kind;
+      head.querySelector(".kind").replaceWith(title);
+      article.classList.add("linked-product");
+      bindFurniture(article,title,[furniKey]);
+    }
     const productFields=item=>{
       if(!item)return undefined;
       const text=item.description?.trim();
@@ -347,13 +389,7 @@ function row(entry,type){
     const title=document.createElement("button");
     head.querySelector(".kind").replaceWith(title);
     title.textContent=obj.name||obj.classname||key;
-    title.setAttribute("aria-haspopup","dialog");
-    title.title="Mobi ayrıntılarını aç";
-    article.onclick=e=>{
-      if(e.target.closest("details, .art button")||window.getSelection()?.toString())return;
-      e.preventDefault();
-      showFurniture(entry);
-    };
+    bindFurniture(article,title,entry);
     title.className="furni-title "+(state===2?"removed":state===0||renamed?"added":"unchanged");
     const identity=add(article,"div","","furni-code");
     add(identity,"span",obj.classname||key);
@@ -382,7 +418,8 @@ function row(entry,type){
       add(body,"div",next.offerid===-1?"Teklif bağlantısı kaldırıldı":old.offerid===-1?"Yeni teklif tanımlandı":"Teklif numarası değişti","offer");
     }
   }else{
-    add(body,"strong",obj.name||obj.classname||key,state===0?"added":state===2?"removed":"");
+    const title=outfit?figureNames.get(hotel)?.get(key)||obj.name||"Parça #"+outfit[2]:obj.name||obj.classname||key;
+    add(body,"strong",title,state===0?"added":state===2?"removed":"");
     if(obj.description)add(body,"div",obj.description,"desc");
     if(state===1){
       for(const k of new Set([...Object.keys(old),...Object.keys(next)])){
@@ -394,6 +431,23 @@ function row(entry,type){
         add(diff,"span",a,"removed");add(diff,"span"," → ");add(diff,"span",b,"added");
       }
     }
+  }
+  if(outfit&&next){
+    const link=add(body,"a","Avatarda dene ↗","item-link");
+    link.target="_blank";
+    link.rel="noopener";
+    link.href="avatar.html?"+new URLSearchParams({hotel,wear:outfit[1]+"-"+outfit[2]});
+    const slot=article.querySelector(".art");
+    const canvas=document.createElement("canvas");
+    const cat=outfit[1].toLowerCase();
+    drawClothingThumb(canvas,cat,outfit[2],cat==="hd"?1:cat==="hr"?2:3).then(ok=>{
+      if(!ok)return;
+      const preview=link.cloneNode(false);
+      preview.className="figure-thumb";
+      preview.setAttribute("aria-label",category+" · "+body.querySelector("strong").textContent+" · Avatarda dene");
+      preview.append(canvas);
+      slot.replaceChildren(preview);
+    });
   }
   const panel=technical(body,[entry]);
   if(source==="furnidata"&&obj.revision!=null&&(state!==1||old.revision===next.revision)){
@@ -713,7 +767,7 @@ const productIcons=new Map(),iconRequests=new Map();
 function loadIcons(h){
   if(productIcons.has(h))return;
   if(!iconRequests.has(h)){
-    iconRequests.set(h,get("icons/"+encodeURIComponent(h)+".json?v=2-"+data[h].furnidata.hash+"-"+data[h].productdata.hash)
+    iconRequests.set(h,get("icons/"+encodeURIComponent(h)+".json?v=3-"+data[h].furnidata.hash+"-"+data[h].productdata.hash)
       .then(rows=>productIcons.set(h,new Map(Object.entries(rows))))
       .catch(()=>{}).finally(()=>iconRequests.delete(h)));
   }
@@ -721,13 +775,20 @@ function loadIcons(h){
 }
 async function readScan(s,signal){
   if(source==="productdata")await loadIcons(hotel);
+  if(source==="figurepartlist_json")await loadFigureNames(hotel);
   const entries=[];
   for(let i=0;i<s.pages.length;i+=3){
     signal.throwIfAborted();
     const batch=await Promise.all(s.pages.slice(i,i+3).map(p=>historyPage(p,signal)));
     for(const rows of batch)for(const e of rows){
       const k=e[1]===null?0:e[2]===null?2:1;
-      if((!filter||types[k]===filter)&&(!query||fold(JSON.stringify(e)).includes(query)))entries.push(e);
+      if(filter&&types[k]!==filter)continue;
+      if(query&&!fold(JSON.stringify(e)).includes(query)){
+        if(source!=="figurepartlist_json")continue;
+        const category=figureCategories[e[0].split(":")[1]];
+        if(!fold((category||"")+" "+(figureNames.get(hotel)?.get(e[0])||"")).includes(query))continue;
+      }
+      entries.push(e);
     }
   }
   return entries;
@@ -955,6 +1016,7 @@ async function load(){
     if(!data||JSON.stringify(data)!==JSON.stringify(current)||JSON.stringify(feed)!==JSON.stringify(summary)){
       data=current;
       feed=summary;
+      figureNames.clear();
       cache.clear();
       draw(true);
     }

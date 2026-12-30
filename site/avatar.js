@@ -70,7 +70,7 @@
     animTimer: null,
     activeCat: "hr",
     genderFilter: "all",
-    hcOnly: false,
+    tagFilter: "all",
     colorFilter: "all",
     sort: "group-asc",
     search: "",
@@ -147,24 +147,58 @@
     }
   }
 
+  const frameCache = new Map();
+  let frameCacheKey = "";
+
+  function getRenderConfigKey(cfg) {
+    return `${cfg.figure}|${cfg.dir}|${cfg.headDir}|${cfg.action}|${cfg.gesture}|${cfg.wave ? 1 : 0}|${cfg.carry}|${cfg.drink}|${cfg.sign}|${cfg.headOnly ? 1 : 0}|${cfg.scale}`;
+  }
+
+  function blitAvatarCanvas(canvas) {
+    const target = $("avatarCanvas");
+    if (!target) return;
+    if (target.width !== canvas.width || target.height !== canvas.height) {
+      target.width = canvas.width;
+      target.height = canvas.height;
+    }
+    const ctx = target.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, target.width, target.height);
+    ctx.drawImage(canvas, 0, 0);
+  }
+
   async function drawAvatar(isAnimTick = false) {
     if (!state.engine) return;
+    const cfg = getRenderConfig();
+    const key = getRenderConfigKey(cfg);
+    if (key !== frameCacheKey) {
+      frameCache.clear();
+      frameCacheKey = key;
+    }
+    const frameIdx = state.frame;
+    const cached = frameCache.get(frameIdx);
+    if (cached) {
+      blitAvatarCanvas(cached.canvas);
+      if (!isAnimTick) {
+        setStatus("", false);
+        const tf = Math.max(1, Number(cached.totalFrames) || 1);
+        if (tf !== state.detectedFrames) {
+          state.detectedFrames = tf;
+          updateAnimationControls();
+        }
+      }
+      return;
+    }
+
     const seq = ++state.renderSeq;
     if (!isAnimTick) setStatus("Çiziliyor…", true);
     try {
-      const { canvas, totalFrames } = await state.engine.renderFrame(getRenderConfig(), state.frame);
-      if (seq !== state.renderSeq) return;
-      const target = $("avatarCanvas");
-      if (target) {
-        if (target.width !== canvas.width || target.height !== canvas.height) {
-          target.width = canvas.width;
-          target.height = canvas.height;
-        }
-        const ctx = target.getContext("2d");
-        ctx.imageSmoothingEnabled = false;
-        ctx.clearRect(0, 0, target.width, target.height);
-        ctx.drawImage(canvas, 0, 0);
+      const { canvas, totalFrames } = await state.engine.renderFrame(cfg, frameIdx);
+      if (key === frameCacheKey) {
+        frameCache.set(frameIdx, { canvas, totalFrames });
       }
+      if (seq !== state.renderSeq) return;
+      blitAvatarCanvas(canvas);
       if (!isAnimTick) {
         setStatus("", false);
         const tf = Math.max(1, Number(totalFrames) || 1);
@@ -182,6 +216,7 @@
 
   function refreshAll() {
     updateFigurePreview();
+    syncUrlFromState();
     updateAnimationControls();
     drawAvatar(false);
   }
@@ -269,9 +304,12 @@
     return [hex1, hex2];
   }
 
-  function buildPalettePanel(catKey, slotIndex, title, pal, activeColorId, hasColor2, enabled, emptyText) {
+  let renderedPaletteId = null;
+  let paletteRef = null;
+
+  function buildPalettePanelRef(slotIndex, title, pal) {
     const panel = document.createElement("div");
-    panel.className = "av-palette-panel" + (enabled ? "" : " is-muted");
+    panel.className = "av-palette-panel";
 
     const head = document.createElement("div");
     head.className = "av-palette-head";
@@ -280,8 +318,6 @@
     label.textContent = title;
     const hexEl = document.createElement("span");
     hexEl.className = "av-color-hex";
-    const activeObj = enabled ? pal.find((c) => c.id === activeColorId) : null;
-    hexEl.textContent = enabled ? (activeObj ? "#" + activeObj.hex : "") : emptyText;
     head.append(label, hexEl);
 
     const grid = document.createElement("div");
@@ -289,34 +325,81 @@
     grid.setAttribute("role", "group");
     grid.setAttribute("aria-label", title);
 
+    const byId = new Map();
     const frag = document.createDocumentFragment();
     for (const c of pal) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.disabled = !enabled;
+      btn.dataset.cid = String(c.id);
+      btn.dataset.hex = c.hex;
       btn.className = "av-swatch" + (c.club === 2 ? " is-hc" : "");
       btn.style.backgroundColor = "#" + c.hex;
       btn.title = `#${c.hex}${c.club === 2 ? " (HC)" : ""}`;
       btn.setAttribute("aria-label", btn.title);
-      btn.setAttribute("aria-pressed", String(enabled && c.id === activeColorId));
-      btn.addEventListener("click", () => {
-        if (!enabled || !state.figure[catKey]) return;
-        const [mem1, mem2] = getRememberedColors(catKey);
-        const next1 = slotIndex === 0 ? c.id : mem1;
-        const next2 = slotIndex === 1 ? c.id : mem2;
-        state.colorMemory[catKey] = [next1, next2];
-        const cols = hasColor2 ? [next1, next2].filter((v) => v != null) : [next1].filter((v) => v != null);
-        state.figure[catKey].colors = cols;
-        renderPalette();
-        const [newHex1, newHex2] = getActiveColorHexes(catKey);
-        if (state.thumbLoader) state.thumbLoader.recolorAll(newHex1, newHex2);
-        refreshAll();
-      });
+      btn.setAttribute("aria-pressed", "false");
+      byId.set(c.id, btn);
       frag.append(btn);
     }
     grid.append(frag);
     panel.append(head, grid);
-    return panel;
+
+    const ref = {
+      panel,
+      hexEl,
+      grid,
+      byId,
+      activeBtn: null,
+      lastEnabled: null,
+      slotIndex,
+      catKey: null,
+      hasColor2: false,
+      enabled: false,
+    };
+
+    grid.addEventListener("click", (e) => {
+      const btn = e.target.closest(".av-swatch");
+      if (!btn || !ref.enabled || !ref.catKey || !state.figure[ref.catKey]) return;
+      const cid = Number(btn.dataset.cid);
+      const hex = btn.dataset.hex || "";
+      const [mem1, mem2] = getRememberedColors(ref.catKey);
+      const next1 = ref.slotIndex === 0 ? cid : mem1;
+      const next2 = ref.slotIndex === 1 ? cid : mem2;
+      state.colorMemory[ref.catKey] = [next1, next2];
+      const cols = ref.hasColor2 ? [next1, next2].filter((v) => v != null) : [next1].filter((v) => v != null);
+      state.figure[ref.catKey].colors = cols;
+      if (ref.activeBtn) ref.activeBtn.setAttribute("aria-pressed", "false");
+      btn.setAttribute("aria-pressed", "true");
+      ref.activeBtn = btn;
+      ref.hexEl.textContent = hex ? "#" + hex : "";
+      refreshAll();
+      const [newHex1, newHex2] = getActiveColorHexes(ref.catKey);
+      if (state.thumbLoader) {
+        requestAnimationFrame(() => state.thumbLoader.recolorAll(newHex1, newHex2));
+      }
+    });
+
+    return ref;
+  }
+
+  function updatePalettePanelRef(ref, catKey, activeColorId, hasColor2, enabled, emptyText) {
+    ref.catKey = catKey;
+    ref.hasColor2 = hasColor2;
+    ref.enabled = enabled;
+    ref.panel.classList.toggle("is-muted", !enabled);
+
+    if (ref.lastEnabled !== enabled) {
+      for (const btn of ref.byId.values()) btn.disabled = !enabled;
+      ref.lastEnabled = enabled;
+    }
+
+    const nextActive = enabled ? (ref.byId.get(activeColorId) || null) : null;
+    if (ref.activeBtn !== nextActive) {
+      if (ref.activeBtn) ref.activeBtn.setAttribute("aria-pressed", "false");
+      if (nextActive) nextActive.setAttribute("aria-pressed", "true");
+      ref.activeBtn = nextActive;
+    }
+
+    ref.hexEl.textContent = enabled ? (nextActive ? "#" + nextActive.dataset.hex : "") : emptyText;
   }
 
   function renderPalette() {
@@ -330,17 +413,99 @@
     const hasColor2 = Boolean(hasColor1 && setHasTwoColors(setObj));
 
     const st = state.data.settypes?.[catKey];
-    const pal = st ? (state.data.palettes?.[st.palette] || []).filter((c) => c.sel === 1) : [];
+    const palId = st ? String(st.palette) : "";
     const [mem1, mem2] = getRememberedColors(catKey);
     const c1 = state.figure[catKey]?.colors?.[0] ?? mem1;
     const c2 = state.figure[catKey]?.colors?.[1] ?? mem2 ?? c1;
 
     card.hidden = false;
     panels.className = "av-palette-panels";
-    panels.replaceChildren(
-      buildPalettePanel(catKey, 0, "Renk 1", pal, c1, hasColor2, hasColor1, !setObj ? "Parça seçin" : "Yok"),
-      buildPalettePanel(catKey, 1, "Renk 2", pal, c2, hasColor2, hasColor2, "Yok")
-    );
+
+    if (palId !== renderedPaletteId || !paletteRef) {
+      const pal = st ? (state.data.palettes?.[st.palette] || []).filter((c) => c.sel === 1) : [];
+      paletteRef = [
+        buildPalettePanelRef(0, "Renk 1", pal),
+        buildPalettePanelRef(1, "Renk 2", pal),
+      ];
+      renderedPaletteId = palId;
+      panels.replaceChildren(paletteRef[0].panel, paletteRef[1].panel);
+    }
+
+    updatePalettePanelRef(paletteRef[0], catKey, c1, hasColor2, hasColor1, !setObj ? "Parça seçin" : "Yok");
+    updatePalettePanelRef(paletteRef[1], catKey, c2, hasColor2, hasColor2, "Yok");
+  }
+
+  function syncActiveGridSelectionAndColors() {
+    const grid = $("partGrid");
+    if (grid) {
+      const prev = grid.querySelector('[aria-pressed="true"]');
+      if (prev) prev.setAttribute("aria-pressed", "false");
+      const curId = state.figure[state.activeCat]?.id ?? null;
+      const next = curId === null
+        ? grid.querySelector(".av-tile-none")
+        : grid.querySelector(`.av-tile[data-id="${curId}"]`);
+      if (next) next.setAttribute("aria-pressed", "true");
+    }
+    renderPalette();
+    const [hex1, hex2] = getActiveColorHexes(state.activeCat);
+    if (state.thumbLoader) {
+      requestAnimationFrame(() => state.thumbLoader.recolorAll(hex1, hex2));
+    }
+  }
+
+  const TAG_FILTER_META = {
+    all: { label: "Tüm türler", badge: "" },
+    free: { label: "Ücretsiz", badge: "" },
+    hc: { label: "HC", badge: "hc" },
+    rare: { label: "Nadire", badge: "rare" },
+    ltd: { label: "LTD", badge: "ltd" },
+    nft: { label: "Koleksiyonluk", badge: "nft" },
+    other: { label: "Diğer", badge: "" },
+  };
+
+  function matchesTagFilter(s, filter) {
+    if (!filter || filter === "all") return true;
+    if (filter === "hc") return s.c === 2;
+    if (filter === "rare") return s.t === "rare";
+    if (filter === "ltd") return s.t === "ltd";
+    if (filter === "nft") return s.t === "nft";
+    if (filter === "free") return s.c !== 2 && !s.s && !s.t;
+    if (filter === "other") return Boolean(s.s) && s.c !== 2 && !s.t;
+    return true;
+  }
+
+  function updateTagFilterUI() {
+    const meta = TAG_FILTER_META[state.tagFilter] || TAG_FILTER_META.all;
+    const labelEl = $("tagFilterLabel");
+    const badgeEl = $("tagFilterBadge");
+    if (labelEl) labelEl.textContent = meta.label;
+    if (badgeEl) {
+      if (meta.badge) {
+        badgeEl.textContent = meta.badge.toUpperCase();
+        badgeEl.className = `av-pill-tag is-${meta.badge}`;
+        badgeEl.hidden = false;
+      } else {
+        badgeEl.hidden = true;
+      }
+    }
+    for (const opt of $("tagFilterMenu")?.querySelectorAll(".av-tag-opt") || []) {
+      opt.setAttribute("aria-selected", String(opt.dataset.tag === state.tagFilter));
+    }
+  }
+
+  function closeTagFilterMenu() {
+    const menu = $("tagFilterMenu");
+    const btn = $("tagFilterBtn");
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function openTagFilterMenu() {
+    const menu = $("tagFilterMenu");
+    const btn = $("tagFilterBtn");
+    if (!menu || !btn) return;
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
   }
 
   function renderPartGrid() {
@@ -360,11 +525,11 @@
       .filter((s) => {
         if (s.sel !== 1) return false;
         if (state.genderFilter !== "all" && s.g !== "U" && s.g !== state.genderFilter) return false;
-        if (state.hcOnly && s.c !== 2) return false;
+        if (!matchesTagFilter(s, state.tagFilter)) return false;
         if (state.colorFilter === "0" && Number(s.col) !== 0) return false;
         if (state.colorFilter === "1" && (Number(s.col) !== 1 || setHasTwoColors(s))) return false;
         if (state.colorFilter === "2" && (Number(s.col) !== 1 || !setHasTwoColors(s))) return false;
-        if (q && !String(s.id).includes(q)) return false;
+        if (q && !String(s.id).includes(q) && !(s.n && s.n.toLowerCase().includes(q))) return false;
         return true;
       })
       .sort((a, b) => {
@@ -387,8 +552,8 @@
     grid.replaceChildren();
     const frag = document.createDocumentFragment();
 
-    // Opsiyonel kategorilerde "Kaldır (×)" kutucuğu
-    if (!catMeta?.required && !q && !state.hcOnly) {
+    // Opsiyonel kategorilerde "Kaldır (×)" kutucuğu (filtre/arama aktifken de kalır)
+    if (!catMeta?.required) {
       const noneBtn = document.createElement("button");
       noneBtn.type = "button";
       noneBtn.className = "av-tile av-tile-none";
@@ -396,14 +561,6 @@
       noneBtn.setAttribute("aria-label", `${catMeta?.label || catKey} kaldır`);
       noneBtn.setAttribute("aria-pressed", String(currentId === null));
       noneBtn.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
-      noneBtn.addEventListener("click", () => {
-        delete state.figure[catKey];
-        renderPalette();
-        for (const el of grid.querySelectorAll(".av-tile")) {
-          el.setAttribute("aria-pressed", String(el === noneBtn));
-        }
-        refreshAll();
-      });
       frag.append(noneBtn);
     }
 
@@ -421,7 +578,16 @@
       btn.type = "button";
       btn.className = "av-tile";
       btn.dataset.id = String(setObj.id);
-      btn.title = `${catMeta?.label || catKey} #${setObj.id}${setObj.c === 2 ? " (HC)" : ""}`;
+      const badgeKey = setObj.t === "ltd" || setObj.t === "rare" || setObj.t === "nft"
+        ? setObj.t
+        : (setObj.c === 2 ? "hc" : "");
+      const tags = [];
+      if (setObj.t) tags.push(setObj.t.toUpperCase());
+      if (setObj.c === 2) tags.push("HC");
+      const tagSuffix = tags.length ? ` · ${tags.join(", ")}` : "";
+      btn.title = setObj.n
+        ? `${setObj.n} (#${setObj.id}${tagSuffix})`
+        : `${catMeta?.label || catKey} #${setObj.id}${tagSuffix}`;
       btn.setAttribute("aria-pressed", String(currentId === setObj.id));
 
       const cv = document.createElement("canvas");
@@ -435,26 +601,12 @@
       idTag.textContent = String(setObj.id);
       btn.append(idTag);
 
-      if (setObj.c === 2) {
-        const hc = document.createElement("span");
-        hc.className = "av-tile-hc";
-        hc.textContent = "HC";
-        btn.append(hc);
+      if (badgeKey) {
+        const badge = document.createElement("span");
+        badge.className = `av-tile-badge is-${badgeKey}`;
+        badge.textContent = badgeKey.toUpperCase();
+        btn.append(badge);
       }
-
-      btn.addEventListener("click", () => {
-        const [c1, c2] = getRememberedColors(catKey);
-        const cols = setObj.col
-          ? (setHasTwoColors(setObj) ? [c1, c2 ?? c1] : [c1]).filter((v) => v != null)
-          : [];
-        state.figure[catKey] = { id: setObj.id, colors: cols };
-
-        for (const el of grid.querySelectorAll(".av-tile")) {
-          el.setAttribute("aria-pressed", String(el === btn));
-        }
-        renderPalette();
-        refreshAll();
-      });
 
       tileItems.push({ el: btn, canvas: cv, setObj });
       frag.append(btn);
@@ -466,21 +618,142 @@
     }
   }
 
-  function populateHanditems() {
-    const sel = $("handitemSel");
-    if (!sel || !state.data) return;
-    sel.replaceChildren();
-    const none = document.createElement("option");
-    none.value = "0";
-    none.textContent = "Yok";
-    sel.append(none);
-    const entries = Object.entries(state.data.handitems || {}).sort((a, b) => Number(a[0]) - Number(b[0]));
-    for (const [id, name] of entries) {
-      const opt = document.createElement("option");
-      opt.value = id;
-      opt.textContent = `${id} — ${name}`;
-      sel.append(opt);
+  let handitemAtlasMeta = null;
+  let handitemEntries = [];
+
+  function applyHanditemIcon(el, rawId) {
+    if (!el) return;
+    const id = Number(rawId) || 0;
+    if (!id || !handitemAtlasMeta || !state.engine) {
+      el.classList.remove("has-ico");
+      el.style.backgroundImage = "";
+      return;
     }
+    const riId = state.engine.resolveHanditemSpriteId(id, false);
+    const slot = handitemAtlasMeta.slotById.get(riId);
+    if (slot === undefined) {
+      el.classList.remove("has-ico");
+      el.style.backgroundImage = "";
+      return;
+    }
+    const { url, cell, cols, rows } = handitemAtlasMeta;
+    const disp = 24;
+    const scale = disp / cell;
+    const col = slot % cols;
+    const row = Math.floor(slot / cols);
+    el.classList.add("has-ico");
+    el.style.backgroundImage = `url("${url}")`;
+    el.style.backgroundSize = `${cols * cell * scale}px ${rows * cell * scale}px`;
+    el.style.backgroundPosition = `-${col * cell * scale}px -${row * cell * scale}px`;
+  }
+
+  function updateHanditemButton() {
+    const labelEl = $("handitemBtnLabel");
+    const icoEl = $("handitemBtnIco");
+    const id = Number(state.handitem) || 0;
+    if (!id) {
+      if (labelEl) labelEl.textContent = "Yok";
+      applyHanditemIcon(icoEl, 0);
+      return;
+    }
+    const name = state.data?.handitems?.[String(id)] || "";
+    if (labelEl) labelEl.textContent = name ? `${id} — ${name}` : String(id);
+    applyHanditemIcon(icoEl, id);
+  }
+
+  function renderHanditemList(filterText = "") {
+    const listEl = $("handitemList");
+    if (!listEl) return;
+    const q = filterText.trim().toLowerCase();
+    const frag = document.createDocumentFragment();
+    let count = 0;
+
+    const addOpt = (id, text) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.role = "option";
+      btn.className = "av-hi-opt";
+      btn.dataset.id = String(id);
+      btn.setAttribute("aria-selected", String(Number(state.handitem || 0) === Number(id)));
+      const ico = document.createElement("span");
+      ico.className = "av-hi-ico";
+      ico.setAttribute("aria-hidden", "true");
+      if (id > 0) applyHanditemIcon(ico, id);
+      const span = document.createElement("span");
+      span.className = "av-hi-opt-text";
+      span.textContent = text;
+      btn.append(ico, span);
+      btn.addEventListener("click", () => {
+        state.handitem = Number(id) || 0;
+        closeHanditemMenu();
+        updateHanditemButton();
+        refreshAll();
+      });
+      frag.append(btn);
+      count++;
+    };
+
+    if (!q || "yok".includes(q)) addOpt(0, "Yok");
+    for (const [id, name] of handitemEntries) {
+      const label = `${id} — ${name}`;
+      if (q && !label.toLowerCase().includes(q)) continue;
+      addOpt(id, label);
+    }
+
+    if (!count) {
+      const empty = document.createElement("div");
+      empty.className = "av-hi-empty";
+      empty.textContent = "Sonuç bulunamadı";
+      frag.append(empty);
+    }
+    listEl.replaceChildren(frag);
+  }
+
+  function closeHanditemMenu() {
+    const menu = $("handitemMenu");
+    const btn = $("handitemBtn");
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function openHanditemMenu() {
+    const menu = $("handitemMenu");
+    const btn = $("handitemBtn");
+    const search = $("handitemSearch");
+    if (!menu || !btn) return;
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    if (search) search.value = "";
+    renderHanditemList("");
+    const active = $("handitemList")?.querySelector('[aria-selected="true"]');
+    active?.scrollIntoView({ block: "nearest" });
+    search?.focus();
+  }
+
+  async function populateHanditems() {
+    if (!state.data || !state.engine) return;
+    handitemEntries = Object.entries(state.data.handitems || {}).sort((a, b) => Number(a[0]) - Number(b[0]));
+    try {
+      const idx = await state.engine.loadAtlasIndex();
+      if (idx && idx.hi && Array.isArray(idx.hi.ids)) {
+        const cell = Number(idx.hi.cell) || 32;
+        const cols = Number(idx.hi.cols) || 16;
+        const rows = Math.max(1, Math.ceil(idx.hi.ids.length / cols));
+        const slotById = new Map();
+        idx.hi.ids.forEach((rid, i) => slotById.set(Number(rid), i));
+        handitemAtlasMeta = {
+          url: `avatar/thumbs/handitems.webp?v=${encodeURIComponent(idx.v || "1")}`,
+          cell,
+          cols,
+          rows,
+          slotById,
+        };
+      }
+    } catch {
+      handitemAtlasMeta = null;
+    }
+    updateHanditemButton();
+    renderHanditemList($("handitemSearch")?.value || "");
   }
 
   /* ------------------------------------------------------------------------
@@ -509,8 +782,7 @@
       if (!Object.keys(parsed).length) throw new Error("Geçersiz figure kodu");
       state.figure = parsed;
       syncColorMemoryFromFigure(state.figure);
-      renderPalette();
-      renderPartGrid();
+      syncActiveGridSelectionAndColors();
       refreshAll();
       if (window.toast) window.toast("Görünüm yüklendi");
     } catch (err) {
@@ -529,7 +801,7 @@
       const st = state.data.settypes?.[cat.key];
       if (!st) continue;
       if (!cat.required && Math.random() > (cat.key === "hr" || cat.key === "sh" ? 0.9 : 0.35)) continue;
-      const sets = (st.sets || []).filter((s) => s.sel === 1 && (s.g === "U" || s.g === g) && (!state.hcOnly || s.c === 2));
+      const sets = (st.sets || []).filter((s) => s.sel === 1 && (s.g === "U" || s.g === g) && matchesTagFilter(s, state.tagFilter));
       if (!sets.length) continue;
       const chosen = pick(sets);
       const pal = (state.data.palettes?.[st.palette] || []).filter((c) => c.sel === 1);
@@ -542,8 +814,7 @@
     }
     state.figure = next;
     syncColorMemoryFromFigure(state.figure);
-    renderPalette();
-    renderPartGrid();
+    syncActiveGridSelectionAndColors();
     refreshAll();
   }
 
@@ -601,6 +872,10 @@
     state.hotel = hotel;
     setStatus("Veri yükleniyor…", true);
     if (state.thumbLoader) state.thumbLoader.reset();
+    frameCache.clear();
+    frameCacheKey = "";
+    renderedPaletteId = null;
+    paletteRef = null;
 
     let data = null;
     if (window.__earlyAvatar && window.__earlyAvatar.h === hotel) {
@@ -618,11 +893,222 @@
     state.thumbLoader = state.engine.createThumbLoader();
     syncColorMemoryFromFigure(state.figure);
 
+    applyWearFromUrl();
+    urlReady = true;
+
     populateHanditems();
+    syncControlsFromState();
     buildCategories();
     renderPalette();
     renderPartGrid();
     refreshAll();
+    if (state.engine && typeof state.engine.preloadAtlases === "function") {
+      state.engine.preloadAtlases(CATEGORIES.map((c) => c.key));
+    }
+    if (appliedWearScroll) {
+      appliedWearScroll = false;
+      requestAnimationFrame(() => {
+        $("partGrid")?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+      });
+    }
+  }
+
+  let urlReady = false;
+  let appliedWearParam = false;
+  let appliedWearScroll = false;
+
+  const VALID_ACTIONS = new Set(["std", "wlk", "sit", "lay"]);
+  const VALID_GESTURES = new Set(["std", "sml", "sad", "agr", "srp", "eyb", "spk"]);
+
+  function restoreStateFromUrl() {
+    const q = new URLSearchParams(location.search);
+    const h = q.get("hotel");
+    if (h && HOTEL_DOMAINS[h]) state.hotel = h;
+
+    const figRaw = q.get("fig");
+    if (figRaw) {
+      const parsed = AvatarRenderer.parseFigureString(figRaw);
+      if (Object.keys(parsed).length) state.figure = parsed;
+    }
+
+    const dirRaw = q.get("dir");
+    if (dirRaw !== null && dirRaw !== "") {
+      const d = Number(dirRaw);
+      if (Number.isInteger(d) && d >= 0 && d <= 7) {
+        state.dir = d;
+        state.headDir = d;
+      }
+    }
+
+    const hdirRaw = q.get("hdir");
+    if (hdirRaw !== null && hdirRaw !== "") {
+      const hd = Number(hdirRaw);
+      if (Number.isInteger(hd) && hd >= 0 && hd <= 7) state.headDir = hd;
+    }
+
+    const act = q.get("act");
+    if (act && VALID_ACTIONS.has(act)) state.action = act;
+
+    const g = q.get("g");
+    if (g && VALID_GESTURES.has(g)) state.gesture = g;
+
+    if (q.get("wav") === "1") state.wave = true;
+    if (q.get("ho") === "1") state.headOnly = true;
+
+    const hiRaw = q.get("hi");
+    if (hiRaw !== null && hiRaw !== "") {
+      const hi = Number(hiRaw);
+      if (Number.isInteger(hi) && hi >= 0) state.handitem = hi;
+    }
+
+    const hm = q.get("hm");
+    if (hm === "crr" || hm === "drk") state.handMode = hm;
+
+    const sigRaw = q.get("sig");
+    if (sigRaw !== null && sigRaw !== "") {
+      const sig = Number(sigRaw);
+      if (Number.isInteger(sig) && sig >= 0 && sig <= 17) state.sign = sig;
+    }
+
+    const scRaw = q.get("s");
+    if (scRaw !== null && scRaw !== "") {
+      const sc = Number(scRaw);
+      if (sc === 1 || sc === 2 || sc === 3) state.scale = sc;
+    }
+  }
+
+  function syncControlsFromState() {
+    const hotelSel = $("hotel");
+    if (hotelSel && HOTEL_DOMAINS[state.hotel]) hotelSel.value = state.hotel;
+
+    for (const b of $("zoomBar")?.querySelectorAll("button") || []) {
+      b.setAttribute("aria-pressed", String(Number(b.dataset.scale) === state.scale));
+    }
+    for (const b of $("actionSeg")?.querySelectorAll("button") || []) {
+      b.setAttribute("aria-pressed", String(b.dataset.action === state.action));
+    }
+    $("waveBtn")?.setAttribute("aria-pressed", String(state.wave));
+    $("headOnlyBtn")?.setAttribute("aria-pressed", String(state.headOnly));
+
+    const gestureSel = $("gestureSel");
+    if (gestureSel) {
+      if (state.action === "lay") {
+        state.gesture = "std";
+        gestureSel.value = "std";
+        gestureSel.disabled = true;
+        gestureSel.title = "Yatarken yalnızca normal ifade kullanılabilir";
+      } else {
+        gestureSel.value = state.gesture;
+        gestureSel.disabled = false;
+        gestureSel.title = "";
+      }
+    }
+
+    updateHanditemButton();
+
+    for (const b of $("handModeSeg")?.querySelectorAll("button") || []) {
+      b.setAttribute("aria-pressed", String(b.dataset.mode === state.handMode));
+    }
+
+    const signSel = $("signSel");
+    if (signSel) signSel.value = String(state.sign);
+  }
+
+  function syncUrlFromState() {
+    if (!urlReady) return;
+    const url = new URL(location.href);
+    const q = url.searchParams;
+    q.delete("wear");
+
+    const setOrDel = (key, val, defVal) => {
+      if (val === defVal || val === null || val === undefined || val === "") q.delete(key);
+      else q.set(key, String(val));
+    };
+
+    const fig = currentFigureString();
+    setOrDel("hotel", state.hotel, "TR");
+    setOrDel("fig", fig, DEFAULT_FIGURE);
+    setOrDel("dir", state.dir, 2);
+    setOrDel("hdir", state.headDir, state.dir);
+    setOrDel("act", state.action, "std");
+    setOrDel("g", state.gesture, "std");
+    setOrDel("wav", state.wave ? "1" : "", "");
+    setOrDel("ho", state.headOnly ? "1" : "", "");
+    setOrDel("hi", state.handitem > 0 ? state.handitem : 0, 0);
+    setOrDel("hm", state.handitem > 0 && state.handMode === "drk" ? "drk" : "", "");
+    setOrDel("sig", state.sign >= 0 ? state.sign : -1, -1);
+    setOrDel("s", state.scale, 2);
+
+    const next = url.pathname + (q.toString() ? "?" + q.toString() : "") + url.hash;
+    const curr = location.pathname + location.search + location.hash;
+    if (next !== curr) history.replaceState(null, "", next);
+  }
+  function applyWearFromUrl() {
+    if (appliedWearParam || !state.data?.settypes) return;
+    const raw = new URLSearchParams(location.search).get("wear");
+    if (!raw) return;
+    appliedWearParam = true;
+    const tokens = raw.split(",").map((t) => t.trim()).filter(Boolean);
+    let firstCat = null;
+    for (const tok of tokens) {
+      let targetCat = null;
+      let targetId = null;
+      const m = /^([a-z]{2,3})-(\d+)$/i.exec(tok);
+      if (m) {
+        targetCat = m[1].toLowerCase();
+        targetId = Number(m[2]);
+      } else if (/^\d+$/.test(tok)) {
+        targetId = Number(tok);
+      } else {
+        continue;
+      }
+      let foundCat = null;
+      let foundSet = null;
+      let foundPalId = null;
+      if (targetCat && state.data.settypes[targetCat]) {
+        const st = state.data.settypes[targetCat];
+        const hit = (st.sets || []).find((s) => s.id === targetId);
+        if (hit) {
+          foundCat = targetCat;
+          foundSet = hit;
+          foundPalId = st.palette;
+        }
+      }
+      if (!foundSet) {
+        for (const [ck, st] of Object.entries(state.data.settypes)) {
+          const hit = (st.sets || []).find((s) => s.id === targetId);
+          if (hit) {
+            foundCat = ck;
+            foundSet = hit;
+            foundPalId = st.palette;
+            break;
+          }
+        }
+      }
+      if (!foundSet || !foundCat) continue;
+      let colors = [];
+      if (foundSet.col) {
+        const pal = (state.data.palettes?.[foundPalId] || []).filter((c) => c.sel === 1);
+        const allPal = state.data.palettes?.[foundPalId] || [];
+        const fallbackC = (pal[0] || allPal[0])?.id ?? null;
+        const mem = state.colorMemory[foundCat] || [];
+        const c1 = mem[0] ?? fallbackC;
+        if (c1 != null) {
+          colors = setHasTwoColors(foundSet) ? [c1, mem[1] ?? c1] : [c1];
+        }
+      }
+      state.figure[foundCat] = { id: foundSet.id, colors };
+      if (!firstCat) firstCat = foundCat;
+    }
+    if (firstCat) {
+      state.activeCat = firstCat;
+      state.genderFilter = "all";
+      state.tagFilter = "all";
+      state.colorFilter = "all";
+      state.search = "";
+      updateTagFilterUI();
+      appliedWearScroll = true;
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -652,6 +1138,7 @@
         for (const b of $("zoomBar").querySelectorAll("button")) {
           b.setAttribute("aria-pressed", String(b === btn));
         }
+        syncUrlFromState();
         drawAvatar(false);
       });
     }
@@ -665,6 +1152,7 @@
         state.dir = (state.dir + delta + 8) % 8;
         state.headDir = state.dir;
       }
+      syncUrlFromState();
       drawAvatar(false);
     }
     $("rotLeft")?.addEventListener("click", () => stepDirection(1));
@@ -681,9 +1169,8 @@
     for (const btn of $("actionSeg")?.querySelectorAll("button") || []) {
       btn.addEventListener("click", () => {
         state.action = btn.dataset.action;
-        for (const b of $("actionSeg").querySelectorAll("button")) {
-          b.setAttribute("aria-pressed", String(b === btn));
-        }
+        if (state.action === "lay") state.gesture = "std";
+        syncControlsFromState();
         refreshAll();
       });
     }
@@ -695,15 +1182,27 @@
     $("headOnlyBtn")?.addEventListener("click", (e) => {
       state.headOnly = !state.headOnly;
       e.currentTarget.setAttribute("aria-pressed", String(state.headOnly));
+      syncUrlFromState();
       drawAvatar(false);
     });
     $("gestureSel")?.addEventListener("change", (e) => {
       state.gesture = e.target.value;
       refreshAll();
     });
-    $("handitemSel")?.addEventListener("change", (e) => {
-      state.handitem = Number(e.target.value) || 0;
-      refreshAll();
+    $("handitemBtn")?.addEventListener("click", () => {
+      const menu = $("handitemMenu");
+      if (menu && menu.hidden) openHanditemMenu();
+      else closeHanditemMenu();
+    });
+    $("handitemSearch")?.addEventListener("input", (e) => {
+      renderHanditemList(e.target.value);
+    });
+    document.addEventListener("click", (e) => {
+      const picker = $("handitemPicker");
+      if (picker && !picker.contains(e.target)) closeHanditemMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeHanditemMenu();
     });
     for (const btn of $("handModeSeg")?.querySelectorAll("button") || []) {
       btn.addEventListener("click", () => {
@@ -747,10 +1246,25 @@
         renderPartGrid();
       });
     }
-    $("hcToggle")?.addEventListener("click", (e) => {
-      state.hcOnly = !state.hcOnly;
-      e.currentTarget.setAttribute("aria-pressed", String(state.hcOnly));
+    $("tagFilterBtn")?.addEventListener("click", () => {
+      const menu = $("tagFilterMenu");
+      if (menu && menu.hidden) openTagFilterMenu();
+      else closeTagFilterMenu();
+    });
+    $("tagFilterMenu")?.addEventListener("click", (e) => {
+      const opt = e.target.closest(".av-tag-opt");
+      if (!opt) return;
+      state.tagFilter = opt.dataset.tag || "all";
+      updateTagFilterUI();
+      closeTagFilterMenu();
       renderPartGrid();
+    });
+    document.addEventListener("click", (e) => {
+      const picker = $("tagFilterPicker");
+      if (picker && !picker.contains(e.target)) closeTagFilterMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeTagFilterMenu();
     });
     $("colorFilterSel")?.addEventListener("change", (e) => {
       state.colorFilter = e.target.value;
@@ -760,9 +1274,51 @@
       state.sort = e.target.value;
       renderPartGrid();
     });
+
+    $("partGrid")?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".av-tile");
+      if (!btn || !state.engine) return;
+      const grid = e.currentTarget;
+      const catKey = state.activeCat;
+      if (btn.classList.contains("av-tile-none")) {
+        delete state.figure[catKey];
+        const prev = grid.querySelector('[aria-pressed="true"]');
+        if (prev) prev.setAttribute("aria-pressed", "false");
+        btn.setAttribute("aria-pressed", "true");
+        renderPalette();
+        refreshAll();
+        return;
+      }
+      const id = Number(btn.dataset.id);
+      if (!Number.isFinite(id)) return;
+      const catMeta = CATEGORIES.find((c) => c.key === catKey);
+      if (!catMeta?.required && state.figure[catKey]?.id === id) {
+        delete state.figure[catKey];
+        btn.setAttribute("aria-pressed", "false");
+        const noneBtn = grid.querySelector(".av-tile-none");
+        if (noneBtn) noneBtn.setAttribute("aria-pressed", "true");
+        renderPalette();
+        refreshAll();
+        return;
+      }
+      const setObj = state.engine.setByTypeAndId.get(catKey)?.get(id);
+      if (!setObj) return;
+      const [c1, c2] = getRememberedColors(catKey);
+      const cols = setObj.col
+        ? (setHasTwoColors(setObj) ? [c1, c2 ?? c1] : [c1]).filter((v) => v != null)
+        : [];
+      state.figure[catKey] = { id: setObj.id, colors: cols };
+      const prev = grid.querySelector('[aria-pressed="true"]');
+      if (prev) prev.setAttribute("aria-pressed", "false");
+      btn.setAttribute("aria-pressed", "true");
+      renderPalette();
+      refreshAll();
+    });
   }
 
+  restoreStateFromUrl();
   bindEvents();
+  syncControlsFromState();
   loadHotel(getHotel()).catch((err) => {
     console.error(err);
     setStatus("Avatar verisi yüklenemedi", true);

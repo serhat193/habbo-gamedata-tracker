@@ -3,3 +3,14 @@ site/local.json
 *.tmp
 samples/
 /Demo.cmd
+/.codex-attachments/
+/AGENT_HANDOFF.md
+/ARAYUZ-NOTLARI.md
+/site/archive/
+/site/furni/
+/site/icons/
+/site/texts/
+/site/promos-*.json
+/site/avatar/*.json
+/site/status.json
+/site/version.txt

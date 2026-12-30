@@ -34,9 +34,13 @@ FMT_VERSION = 2
 CELL = 56
 COLS = 16
 MAX_INNER = 54
+HI_CELL = 32
+HI_COLS = 16
+HI_MAX_INNER = 28
 HOTELS = ("TR", "COM", "Sandbox")
 STATE_DIR = Path("state")
 OUT_DIR = Path("site/avatar/thumbs")
+HI_ATLAS_PATH = OUT_DIR / "handitems.webp"
 INDEX_PATH = OUT_DIR / "index.json"
 
 
@@ -443,6 +447,8 @@ def render_set_layers(cat, parts, part_to_lib, loaded_libs):
             cropped = cropped.resize((nw, nh), Image.Resampling.NEAREST)
         cell = Image.new("RGBA", (CELL, CELL), (0, 0, 0, 0))
         cell.paste(cropped, (paste_x, paste_y), cropped)
+        if not cell.getbbox():
+            continue
         out_layers.append((ch, cell))
 
     return out_layers or None
@@ -486,7 +492,7 @@ def collect_sets_from_state():
 
 
 def load_existing_index():
-    empty = {"fmt": FMT_VERSION, "v": "", "cell": CELL, "cols": COLS, "cats": {}, "skip": []}
+    empty = {"fmt": FMT_VERSION, "v": "", "cell": CELL, "cols": COLS, "cats": {}, "hi": None, "skip": []}
     if not INDEX_PATH.exists():
         return empty
     try:
@@ -504,19 +510,91 @@ def load_existing_index():
                 pairs = [(int(row[i]), int(row[i + 1])) for i in range(1, len(row), 2)]
                 m[sid] = pairs
             cats[cat] = m
+        raw_hi = data.get("hi")
+        hi = None
+        if isinstance(raw_hi, dict) and isinstance(raw_hi.get("ids"), list):
+            hi = {
+                "cell": int(raw_hi.get("cell") or HI_CELL),
+                "cols": int(raw_hi.get("cols") or HI_COLS),
+                "url": str(raw_hi.get("url") or ""),
+                "ids": [int(x) for x in raw_hi["ids"]],
+            }
         return {
             "fmt": FMT_VERSION,
             "v": str(data.get("v") or ""),
             "cell": int(data.get("cell") or CELL),
             "cols": int(data.get("cols") or COLS),
             "cats": cats,
+            "hi": hi,
             "skip": [str(x) for x in (data.get("skip") or [])],
         }
     except Exception:
         return empty
 
 
-def compute_atlas_version(cats_present):
+def build_handitems_atlas(client_url):
+    """Download hh_human_item.swf and pack all ri handitem icons into one lossless WebP."""
+    raw = fetch_bytes(f"{client_url}hh_human_item.swf", timeout=20)
+    lib = parse_swf_lazy(raw, "hh_human_item")
+    ri_ids = set()
+    for name in list(lib["assets"].keys()) + list(lib["aliases"].keys()):
+        parts = name.split("_")
+        if len(parts) >= 6 and parts[0] == "h" and parts[1] in ("crr", "drk") and parts[2] == "ri":
+            if parts[3].isdigit():
+                ri_ids.add(int(parts[3]))
+
+    kept_ids = []
+    cells = []
+    for rid in sorted(ri_ids):
+        res = None
+        for act in ("crr", "drk"):
+            for d in (2, 3, 1, 0, 4, 5, 7):
+                res = resolve_asset(lib, f"h_{act}_ri_{rid}_{d}_0")
+                if res:
+                    break
+            if res:
+                break
+        if not res:
+            continue
+        im, _ox, _oy, fh, fv = res
+        if fh:
+            im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        if fv:
+            im = im.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        bbox = im.getbbox()
+        if not bbox:
+            continue
+        cropped = im.crop(bbox)
+        cw, ch_h = cropped.size
+        if cw > HI_MAX_INNER or ch_h > HI_MAX_INNER:
+            scale = min(HI_MAX_INNER / cw, HI_MAX_INNER / ch_h)
+            nw = max(1, int(round(cw * scale)))
+            nh = max(1, int(round(ch_h * scale)))
+            cropped = cropped.resize((nw, nh), Image.Resampling.NEAREST)
+        else:
+            nw, nh = cw, ch_h
+        cell = Image.new("RGBA", (HI_CELL, HI_CELL), (0, 0, 0, 0))
+        cell.paste(cropped, ((HI_CELL - nw) // 2, (HI_CELL - nh) // 2), cropped)
+        if not cell.getbbox():
+            continue
+        kept_ids.append(rid)
+        cells.append(cell)
+
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    rows = (len(cells) + HI_COLS - 1) // HI_COLS
+    out = Image.new("RGBA", (HI_COLS * HI_CELL, max(1, rows) * HI_CELL), (0, 0, 0, 0))
+    for slot, cell in enumerate(cells):
+        r, c = divmod(slot, HI_COLS)
+        out.paste(cell, (c * HI_CELL, r * HI_CELL))
+    tmp = HI_ATLAS_PATH.with_suffix(".tmp")
+    out.save(tmp, format="WEBP", lossless=True, method=4)
+    tmp.replace(HI_ATLAS_PATH)
+    kb = HI_ATLAS_PATH.stat().st_size / 1024
+    print(f"built handitems.webp: {len(kept_ids)} items ({HI_COLS * HI_CELL}x{max(1, rows) * HI_CELL}), {kb:.1f} KB")
+    return {"cell": HI_CELL, "cols": HI_COLS, "url": client_url, "ids": kept_ids}
+
+
+def compute_atlas_version(cats_present, hi_meta=None):
     h = sha256()
     for cat in CATS:
         if cat not in cats_present:
@@ -524,6 +602,8 @@ def compute_atlas_version(cats_present):
         p = OUT_DIR / f"{cat}.webp"
         if p.exists():
             h.update(p.read_bytes())
+    if hi_meta and HI_ATLAS_PATH.exists():
+        h.update(HI_ATLAS_PATH.read_bytes())
     return h.hexdigest()[:12]
 
 
@@ -603,7 +683,15 @@ def main():
     cell = idx["cell"]
     cols = idx["cols"]
     existing_cats = idx["cats"]
-    rebuild_set = {c.strip() for c in args.rebuild.split(",") if c.strip() in CATS}
+    hi_meta = idx["hi"]
+    rebuild_raw = {c.strip() for c in args.rebuild.split(",") if c.strip()}
+    rebuild_set = {c for c in rebuild_raw if c in CATS}
+    need_hi = (
+        ("handitems" in rebuild_raw)
+        or (not HI_ATLAS_PATH.exists())
+        or (not hi_meta)
+        or (hi_meta.get("url") != client_url)
+    )
     for rc in rebuild_set:
         existing_cats.pop(rc, None)
     skip_set = set() if args.retry_skip else {s for s in idx["skip"] if s.split(":", 1)[0] not in rebuild_set}
@@ -620,83 +708,90 @@ def main():
     if args.limit and len(missing) > args.limit:
         missing = missing[:args.limit]
 
-    if not missing:
+    if not missing and not need_hi:
         print("Avatar atlases v2 up to date (0 missing sets).")
         return
-
-    print(f"Missing sets to patch (v2 layered): {len(missing)}")
-    libs_obj = load_figuremap(client_url)
-    part_to_lib = {}
-    for lid, parts in libs_obj.items():
-        for pk in parts:
-            part_to_lib.setdefault(pk, lid)
-
-    needed_libs = set()
-    for cat, _sid, parts in missing:
-        fallback_lib = resolve_set_fallback_lib(cat, parts, part_to_lib)
-        for ptype, pid, _c, _ci, _i in parts:
-            if cat == "hd" and ptype not in HEAD_TYPES:
-                continue
-            lid = resolve_part_lib(ptype, pid, cat, part_to_lib, fallback_lib)
-            if lid:
-                needed_libs.add(lid)
-
-    print(f"Downloading {len(needed_libs)} unique SWF libs with {args.workers} workers...")
-    loaded_libs = {}
-    failed_libs = set()
-
-    def dl_and_parse(lid):
-        raw = fetch_bytes(f"{client_url}{lid}.swf", timeout=15)
-        return lid, parse_swf_lazy(raw, lid)
-
-    t0 = time.time()
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futs = {pool.submit(dl_and_parse, lid): lid for lid in sorted(needed_libs)}
-        for done, fut in enumerate(as_completed(futs), 1):
-            lid = futs[fut]
-            try:
-                _, parsed = fut.result()
-                loaded_libs[lid] = parsed
-            except Exception:
-                failed_libs.add(lid)
-            if done % 250 == 0 or done == len(needed_libs):
-                print(f"  SWFs: {done}/{len(needed_libs)} ({time.time() - t0:.1f}s, err={len(failed_libs)})", flush=True)
 
     new_by_cat = {}
     new_skips = set(skip_set)
     skipped_changed = False
-    for cat, sid, parts in missing:
-        had_net_fail = False
-        fallback_lib = resolve_set_fallback_lib(cat, parts, part_to_lib)
-        for ptype, pid, _c, _ci, _i in parts:
-            if cat == "hd" and ptype not in HEAD_TYPES:
-                continue
-            lid = resolve_part_lib(ptype, pid, cat, part_to_lib, fallback_lib)
-            if lid in failed_libs:
-                had_net_fail = True
-                break
-        layers = render_set_layers(cat, parts, part_to_lib, loaded_libs)
-        if layers:
-            new_by_cat.setdefault(cat, {})[sid] = layers
-            if f"{cat}:{sid}" in new_skips:
-                new_skips.discard(f"{cat}:{sid}")
-                skipped_changed = True
-        elif not had_net_fail:
-            key = f"{cat}:{sid}"
-            if key not in new_skips:
-                new_skips.add(key)
-                skipped_changed = True
 
-    if not new_by_cat and not skipped_changed:
-        print("No atlas changes written.")
-        return
+    if missing:
+        print(f"Missing sets to patch (v2 layered): {len(missing)}")
+        libs_obj = load_figuremap(client_url)
+        part_to_lib = {}
+        for lid, parts in libs_obj.items():
+            for pk in parts:
+                part_to_lib.setdefault(pk, lid)
+
+        needed_libs = set()
+        for cat, _sid, parts in missing:
+            fallback_lib = resolve_set_fallback_lib(cat, parts, part_to_lib)
+            for ptype, pid, _c, _ci, _i in parts:
+                if cat == "hd" and ptype not in HEAD_TYPES:
+                    continue
+                lid = resolve_part_lib(ptype, pid, cat, part_to_lib, fallback_lib)
+                if lid:
+                    needed_libs.add(lid)
+
+        print(f"Downloading {len(needed_libs)} unique SWF libs with {args.workers} workers...")
+        loaded_libs = {}
+        failed_libs = set()
+
+        def dl_and_parse(lid):
+            raw = fetch_bytes(f"{client_url}{lid}.swf", timeout=15)
+            return lid, parse_swf_lazy(raw, lid)
+
+        t0 = time.time()
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futs = {pool.submit(dl_and_parse, lid): lid for lid in sorted(needed_libs)}
+            for done, fut in enumerate(as_completed(futs), 1):
+                lid = futs[fut]
+                try:
+                    _, parsed = fut.result()
+                    loaded_libs[lid] = parsed
+                except Exception:
+                    failed_libs.add(lid)
+                if done % 250 == 0 or done == len(needed_libs):
+                    print(f"  SWFs: {done}/{len(needed_libs)} ({time.time() - t0:.1f}s, err={len(failed_libs)})", flush=True)
+
+        for cat, sid, parts in missing:
+            had_net_fail = False
+            fallback_lib = resolve_set_fallback_lib(cat, parts, part_to_lib)
+            for ptype, pid, _c, _ci, _i in parts:
+                if cat == "hd" and ptype not in HEAD_TYPES:
+                    continue
+                lid = resolve_part_lib(ptype, pid, cat, part_to_lib, fallback_lib)
+                if lid in failed_libs:
+                    had_net_fail = True
+                    break
+            layers = render_set_layers(cat, parts, part_to_lib, loaded_libs)
+            if layers:
+                new_by_cat.setdefault(cat, {})[sid] = layers
+                if f"{cat}:{sid}" in new_skips:
+                    new_skips.discard(f"{cat}:{sid}")
+                    skipped_changed = True
+            elif not had_net_fail:
+                key = f"{cat}:{sid}"
+                if key not in new_skips:
+                    new_skips.add(key)
+                    skipped_changed = True
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     updated_cats = dict(existing_cats)
     for cat in sorted(new_by_cat):
         updated_cats[cat] = patch_category_atlas(cat, existing_cats.get(cat, {}), new_by_cat[cat], cell, cols)
 
-    version = compute_atlas_version(updated_cats)
+    hi_changed = False
+    if need_hi:
+        hi_meta = build_handitems_atlas(client_url)
+        hi_changed = True
+
+    if not new_by_cat and not skipped_changed and not hi_changed:
+        print("No atlas changes written.")
+        return
+
+    version = compute_atlas_version(updated_cats, hi_meta)
     payload = {
         "fmt": FMT_VERSION,
         "v": version,
@@ -705,10 +800,12 @@ def main():
         "cats": serialize_index_cats(updated_cats),
         "skip": sorted(new_skips),
     }
+    if hi_meta:
+        payload["hi"] = hi_meta
     tmp = INDEX_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf8")
     tmp.replace(INDEX_PATH)
-    print(f"index.json (v2) updated: v={version}, patched_cats={len(new_by_cat)}, skip={len(new_skips)}")
+    print(f"index.json (v2) updated: v={version}, patched_cats={len(new_by_cat)}, hi={len(hi_meta['ids']) if hi_meta else 0}, skip={len(new_skips)}")
 
 
 if __name__ == "__main__":

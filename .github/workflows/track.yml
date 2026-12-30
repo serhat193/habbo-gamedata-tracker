@@ -76,7 +76,9 @@ jobs:
           if ! (python3 -c "import PIL" 2>/dev/null || pip install --quiet pillow) || ! timeout 90s python3 build_avatar_thumbs.py "${thumb_args[@]}"; then
             echo "::warning::Avatar thumbs update incomplete. Keeping existing atlases."
           fi
-          git add state site ':!state/furnistatedata.json.tmp'
+          # Save updated figuremap caches, but keep generated hotel JSON out of Git.
+          python3 build_avatar.py
+          git add state site/index.json site/important.json site/history site/important site/avatar/thumbs
           if ! git diff --cached --quiet; then
             git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Gamedata güncellendi"
             git push origin HEAD:main
@@ -84,9 +86,8 @@ jobs:
           python3 build_furni.py
           python3 build_promos.py
           python3 build_archive.py
-          python3 build_avatar.py
           # Version the embedded viewer before hashing both parent scripts.
-          for asset in viewer.css swf-viewer.js imager.js; do
+          for asset in viewer.css swf-viewer.js clothing-thumb.js imager.js; do
             version=$(sha256sum "site/$asset" | cut -c1-16)
             sed -i -E "s|$asset\?v=[[:alnum:]]+|$asset?v=$version|g" site/imager.html
             grep -Fq "$asset?v=$version" site/imager.html
@@ -107,7 +108,7 @@ jobs:
             grep -Fq "$asset?v=$version" site/avatar.html
           done
           # Version the published assets without modifying the committed source.
-          for asset in style.css app.js promos.js promos.css; do
+          for asset in style.css app.js clothing-thumb.js promos.js promos.css; do
             version=$(sha256sum "site/$asset" | cut -c1-16)
             sed -i "s|\"$asset\"|\"$asset?v=$version\"|g" site/index.html
             grep -Fq "$asset?v=$version" site/index.html

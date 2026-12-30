@@ -25,11 +25,11 @@ body{background:var(--bg);color:var(--text)}
 .stage-extra-btn:hover,.stage-extra-btn[aria-expanded="true"]{background:var(--track);color:var(--accent);border-color:var(--accent)}
 .stage-extra-btn[hidden],.stage-extra-panel[hidden]{display:none!important}
 .stage-extra-panel{position:absolute;top:46px;right:10px;z-index:15;width:min(260px,calc(100% - 20px));max-height:calc(100% - 56px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--soft) 38%,transparent) transparent;padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);box-shadow:0 10px 28px #0005;display:flex;flex-direction:column;gap:9px;user-select:none;-webkit-user-select:none}
-.stage-extra-panel::-webkit-scrollbar,.rel-strip::-webkit-scrollbar{width:5px;height:5px}
-.stage-extra-panel::-webkit-scrollbar-track,.rel-strip::-webkit-scrollbar-track{background:transparent}
-.stage-extra-panel::-webkit-scrollbar-thumb,.rel-strip::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--soft) 38%,transparent);border-radius:999px}
-.stage-extra-panel::-webkit-scrollbar-thumb:hover,.rel-strip::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--soft) 62%,transparent)}
-.stage-extra-panel::-webkit-scrollbar-button,.rel-strip::-webkit-scrollbar-button{display:none;width:0;height:0}
+.stage-extra-panel::-webkit-scrollbar,.rel-strip::-webkit-scrollbar,.cloth-strip::-webkit-scrollbar{width:5px;height:5px}
+.stage-extra-panel::-webkit-scrollbar-track,.rel-strip::-webkit-scrollbar-track,.cloth-strip::-webkit-scrollbar-track{background:transparent}
+.stage-extra-panel::-webkit-scrollbar-thumb,.rel-strip::-webkit-scrollbar-thumb,.cloth-strip::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--soft) 38%,transparent);border-radius:999px}
+.stage-extra-panel::-webkit-scrollbar-thumb:hover,.rel-strip::-webkit-scrollbar-thumb:hover,.cloth-strip::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--soft) 62%,transparent)}
+.stage-extra-panel::-webkit-scrollbar-button,.rel-strip::-webkit-scrollbar-button,.cloth-strip::-webkit-scrollbar-button{display:none;width:0;height:0}
 .ep-sec{display:flex;flex-direction:column;gap:6px}
 .ep-sec+.ep-sec{border-top:1px solid var(--line);padding-top:8px}
 .ep-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -64,6 +64,27 @@ body{background:var(--bg);color:var(--text)}
 .ep-layer input[type=checkbox]:disabled{cursor:default;opacity:.55}
 .ep-layer-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ep-layer-hint{flex:none;font:500 10px/1 "Segoe UI",sans-serif;color:var(--soft);background:var(--track);border-radius:4px;padding:2px 4px}
+#clothingStrip{padding:10px 20px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 35%,var(--surface))}
+#clothingStrip[hidden]{display:none!important}
+.cloth-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+.cloth-title{font:600 12px/1.2 "Segoe UI",sans-serif;color:var(--soft)}
+.cloth-all{font:600 11.5px/1 "Segoe UI",sans-serif;color:var(--accent);text-decoration:none;white-space:nowrap}
+.cloth-all:hover{text-decoration:underline}
+.cloth-strip{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--soft) 38%,transparent) transparent;padding-bottom:4px}
+.cloth-card{flex:0 0 98px;width:98px;height:98px;max-width:98px;min-width:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 5px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);text-decoration:none;text-align:center;transition:border-color .15s,background .15s}
+.cloth-card:hover,.cloth-card:focus-visible{background:var(--track);border-color:var(--accent);outline:none}
+.cloth-card canvas{position:static;inset:auto;width:56px;height:56px;display:block;flex:none;image-rendering:pixelated;border-radius:6px;background:transparent}
+.cloth-meta{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;min-width:0}
+.cloth-cat{font:600 10.5px/1.15 "Segoe UI",sans-serif;color:var(--text);width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cloth-sub{font:500 10px/1.15 Consolas,"Cascadia Mono",monospace;color:var(--soft);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:3px}
+.cloth-g{font:600 9.5px/1 "Segoe UI",sans-serif;padding:1px 3px;border-radius:3px;background:var(--track);color:var(--accent)}
+.cloth-c{font:600 9.5px/1 "Segoe UI",sans-serif;padding:1px 4px;border-radius:3px;background:var(--track);color:var(--soft)}
+.cloth-c[data-c="1"]{color:var(--text)}
+.cloth-c[data-c="2"]{color:#f2994a}
+.cloth-preview{position:fixed;z-index:40;pointer-events:none;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--surface);box-shadow:0 12px 28px #0006;animation:tipIn 110ms cubic-bezier(.2,.7,.2,1)}
+.cloth-preview[hidden]{display:none!important}
+.cloth-preview canvas{position:static;inset:auto;width:112px;height:112px;display:block;image-rendering:pixelated}
+@keyframes tipIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
 #related{padding:12px 20px 8px;border-top:1px solid var(--line)}
 #related[hidden]{display:none!important}
 .rel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
@@ -117,7 +138,7 @@ body{background:var(--bg);color:var(--text)}
 #swfControls .state-pill button:disabled{opacity:1;cursor:default}
 #swfControls .state-pill[data-single="1"]{opacity:.75}
 #swfControls[hidden],#swfCanvas[hidden],#swfMeta[hidden],#picture[hidden]{display:none!important}
-@media(prefers-reduced-motion:reduce){.state-pill::before{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.state-pill::before,.cloth-preview{transition:none!important;animation:none!important}}
 #picture{display:grid;place-items:center;color:var(--soft);width:100%;user-select:none;-webkit-touch-callout:none}
 #image{max-width:90%;max-height:clamp(130px,22dvh,190px);object-fit:contain;image-rendering:pixelated;pointer-events:none;-webkit-user-drag:none}
 footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid var(--line)}
@@ -163,6 +184,9 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
   .state-select-wrap{flex:1;min-width:0}
   .state-select{width:100%;min-width:0;height:26px;min-height:0;text-align:center;font-size:12px}
   #swfControls #swfDlMenu button{min-height:36px}
+  #clothingStrip{padding:8px 12px}
+  .cloth-card{flex:0 0 88px;width:88px;height:88px;max-width:88px;padding:4px 4px 5px;gap:2px}
+  .cloth-card canvas{width:56px;height:56px}
   #props{padding:12px}
   #props h2{margin-bottom:10px;font-size:15px}
   .prop{padding:6px 0}
@@ -174,11 +198,14 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
 <main>
 <div id="stage" class="iso-fallback"><span id="swfMeta" hidden></span><button type="button" id="swfExtraBtn" class="stage-extra-btn" hidden aria-label="Özel katman ayarları" title="Özel katman ayarları" aria-expanded="false" aria-controls="swfExtraPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg></button><div id="swfExtraPanel" class="stage-extra-panel" hidden></div><canvas id="swfCanvas" hidden></canvas><div id="swfZoom" role="group" aria-label="Yakınlaştırma"><button type="button" data-zoom="fit" aria-pressed="true">Sığdır</button><button type="button" data-zoom="1" aria-pressed="false">1×</button><button type="button" data-zoom="2" aria-pressed="false">2×</button><button type="button" data-zoom="3" aria-pressed="false">3×</button><button type="button" data-zoom="4" aria-pressed="false">4×</button></div><div id="swfMenu" hidden role="menu"><button type="button" id="swfMenuCopy" role="menuitem">Görseli kopyala</button><button type="button" id="swfMenuDownload" role="menuitem">İndir (PNG)</button></div><div id="picture" hidden><span id="loading">Görsel yükleniyor…</span><img id="image" draggable="false" hidden></div></div>
 <div id="swfControls"><button type="button" id="swfRotate" class="icon-btn" data-icon-only="1" aria-label="Yön Döndür" title="Yön Döndür" disabled></button><div id="swfStates" class="state-pill" role="group" aria-label="Durum"></div><span id="swfTransBadge" hidden title="Geçiş animasyonlu (çift tıklayınca geçiş oynar)">⇄</span><div class="ctrl-right"><button type="button" id="swfAnim" class="icon-btn" data-icon-only="1" aria-label="Oynat" title="Oynat" disabled></button><button type="button" id="swfShadow" class="icon-btn" data-icon-only="1" aria-label="Gölgeyi gizle" title="Gölgeyi gizle" disabled></button><button type="button" id="swfCopy" class="icon-btn" data-icon-only="1" aria-label="Görseli kopyala" title="Görseli kopyala" disabled></button><div id="swfDlWrap"><div id="swfDlMenu" hidden role="menu"></div><button type="button" id="swfDownload" data-icon-label="1" aria-label="PNG indir" title="PNG indir" disabled></button></div></div></div>
+<div id="clothingStrip" hidden></div>
 <div id="props"></div>
 <div id="related" hidden></div>
 <footer lang="en">Not affiliated with or endorsed by Sulake / Habbo.</footer>
+<div id="clothPreview" class="cloth-preview" hidden><canvas width="56" height="56"></canvas></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
 <script src="swf-viewer.js?v=36"></script>
-<script src="imager.js?v=swf17"></script>
+<script src="clothing-thumb.js?v=1"></script>
+<script src="imager.js?v=swf23"></script>
 </html>

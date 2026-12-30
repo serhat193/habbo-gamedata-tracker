@@ -135,6 +135,12 @@ article:hover{background:color-mix(in srgb,var(--surface) 97%,var(--blue))}
 .unchanged,.added,.removed{white-space:pre-wrap}
 .dark .unchanged{color:#bec4cd}
 .tech{margin-top:5px}
+.item-link{display:block;width:fit-content;margin-top:5px;color:var(--blue);font-size:13px;text-decoration:none}
+.item-link:hover,.item-link:focus-visible{text-decoration:underline;text-underline-offset:3px}
+.linked-product{cursor:pointer}
+.linked-product .kind{background:none;border:0;padding:0;cursor:pointer}
+.linked-product:hover .kind{color:var(--blue)}
+.art .figure-thumb canvas{width:48px;height:48px;image-rendering:pixelated}
 .tech summary{display:flex;align-items:baseline;gap:7px;font:400 12.5px/18px "Cascadia Mono",Consolas,monospace;color:var(--sub);margin:0;list-style:none;width:fit-content;max-width:100%}
 .tech summary{color:color-mix(in srgb,var(--sub) 88%,var(--surface))}
 .tech summary:hover,.tech[open] summary{color:var(--blue)}

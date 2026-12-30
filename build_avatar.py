@@ -10,6 +10,13 @@ HOTELS = ("TR", "COM", "Sandbox")
 STATE = Path("state")
 OUT = Path("site/avatar")
 
+RE_LTD = re.compile(r"(?:^|_)ltd\d*(?:_|$)", re.I)
+RE_RARE = re.compile(r"(?:^|_)(?:rare|r\d{2})(?:_|$)", re.I)
+RE_NFT = re.compile(r"(?:^|_)nft", re.I)
+RE_LIB_NFT = re.compile(r"_[UMF]_nft", re.I)
+RE_LIB_LTD = re.compile(r"_[UMF]_ltd", re.I)
+TAG_PRIORITY = {"ltd": 3, "rare": 2, "nft": 1}
+
 # Habbo's figuredata JSON endpoint turns 6-char hex codes matching scientific notation
 # (e.g. "4481e5", "096e16", "795e53", "9830e3") into floats/ints.
 KNOWN_HEX_FIXES = {
@@ -248,6 +255,69 @@ def build_hotel(hotel):
     handitems = dict(sorted(handitems.items(), key=lambda kv: int(kv[0])))
 
     libs = load_figuremap(hotel, flash_client_url)
+
+    part_to_lib = {}
+    if libs:
+        for lid, plist in libs.items():
+            for pk in plist:
+                part_to_lib.setdefault(pk, lid)
+
+    furni_meta = {}
+    fu_path = STATE / hotel / "furnidata.json"
+    if fu_path.exists():
+        try:
+            furni = json.loads(fu_path.read_text(encoding="utf8"))
+            for val in furni.values():
+                if not isinstance(val, dict) or val.get("specialtype") != 23:
+                    continue
+                cp = str(val.get("customparams") or "").strip()
+                if not cp:
+                    continue
+                cn = str(val.get("classname") or "")
+                fl = str(val.get("furniline") or "")
+                tag = None
+                if RE_LTD.search(cn) or RE_LTD.search(fl):
+                    tag = "ltd"
+                elif RE_NFT.search(cn) or "nft" in fl.lower():
+                    tag = "nft"
+                elif RE_RARE.search(cn) or RE_RARE.search(fl):
+                    tag = "rare"
+                fname = str(val.get("name") or "").strip()
+                for tok in cp.split(","):
+                    tok = tok.strip()
+                    if not tok.isdigit():
+                        continue
+                    sid = int(tok)
+                    cur = furni_meta.get(sid)
+                    if not cur:
+                        furni_meta[sid] = {"t": tag, "n": fname or None}
+                    else:
+                        if tag and (not cur["t"] or TAG_PRIORITY.get(tag, 0) > TAG_PRIORITY.get(cur["t"], 0)):
+                            cur["t"] = tag
+                        if not cur["n"] and fname:
+                            cur["n"] = fname
+        except Exception:
+            furni_meta = {}
+
+    for stype, st_info in settypes.items():
+        for entry in st_info["sets"]:
+            sid = entry["id"]
+            meta = furni_meta.get(sid)
+            tag = meta["t"] if meta else None
+            if not tag and part_to_lib:
+                for p in entry["p"]:
+                    lid = part_to_lib.get(f"{p[0]}:{p[1]}") or part_to_lib.get(f"{stype}:{p[1]}")
+                    if not lid:
+                        continue
+                    if RE_LIB_LTD.search(lid):
+                        tag = "ltd"
+                        break
+                    if RE_LIB_NFT.search(lid) and not tag:
+                        tag = "nft"
+            if tag:
+                entry["t"] = tag
+            if meta and meta.get("n"):
+                entry["n"] = meta["n"]
 
     payload = {
         "clientUrl": flash_client_url,
