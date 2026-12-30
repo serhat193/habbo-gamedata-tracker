@@ -898,75 +898,119 @@ window.SwfViewer = (() => {
       timerTags.length > 0;
 
     // Parçacık sistemleri (<particlesystems> - havai fişekler vb.)
+    // Rustbbo (MIT License, github.com/michyaraque/rustbbo) & HFPDS v1.0 şemasına uyumlu
+    const finiteFloat = (el, attr, def) => {
+      if (!el || !el.hasAttribute(attr)) return def;
+      const v = parseFloat(el.getAttribute(attr));
+      return Number.isFinite(v) ? v : def;
+    };
     const psEls = queryAll("particlesystem");
-    const chosenPs =
-      psEls.find((el) => numAttr(el, "size", 0) === visSize) || psEls[0] || null;
-    const particleSystems = new Map();
-    if (chosenPs) {
-      const offsetY = numAttr(chosenPs, "offset_y", 70);
-      const hasBlendAttr = chosenPs.hasAttribute("blend");
-      const rawBlend = hasBlendAttr ? parseFloat(chosenPs.getAttribute("blend") || "1") : 1;
-      const blend = Number.isFinite(rawBlend) ? Math.max(0.05, Math.min(1, rawBlend)) : 1;
-      const emEls = directChildren(chosenPs, "emitter");
+    const particleSystemsBySize = new Map();
+    for (let s = 0; s < psEls.length; s++) {
+      const psEl = psEls[s];
+      const psSize = numAttr(psEl, "size", visSize);
+      const canvasId = psEl.hasAttribute("canvas_id") ? numAttr(psEl, "canvas_id", -1) : -1;
+      const offsetY = finiteFloat(psEl, "offset_y", 10);
+      const rawBlend = finiteFloat(psEl, "blend", 1);
+      const blend = Math.min(1, Math.max(0, rawBlend));
+      const rawBg = (psEl.getAttribute("bgcolor") || psEl.getAttribute("bgColor") || "").trim();
+      const parsedBg = rawBg ? parseInt(rawBg, 16) : NaN;
+      const bgColor = rawBg && Number.isFinite(parsedBg) ? parsedBg >>> 0 : 0xff000000;
+      const emitters = [];
+      const emittersById = new Map();
+      const emEls = directChildren(psEl, "emitter");
       for (let e = 0; e < emEls.length; e++) {
         const em = emEls[e];
-        const emId = numAttr(em, "id", 2);
-        const spriteId = numAttr(em, "sprite_id", -1);
-        const fuseTime = Math.max(0, numAttr(em, "fuse_time", 15));
-        const maxParticles = Math.max(1, Math.min(800, numAttr(em, "max_num_particles", 150)));
-        const perFrame = Math.max(1, Math.min(80, numAttr(em, "particles_per_frame", 15)));
-        const burstPulse = Math.max(1, numAttr(em, "burst_pulse", 1));
         const simEl = directChildren(em, "simulation")[0] || null;
-        const force = parseFloat(simEl?.getAttribute("force") || "300") || 0;
-        const direction = parseFloat(simEl?.getAttribute("direction") || "-1") || -1;
-        const energy = parseFloat(simEl?.getAttribute("energy") || "120") || 120;
-        const shape = String(simEl?.getAttribute("shape") || "sphere").toLowerCase();
-        const gravity = parseFloat(simEl?.getAttribute("gravity") || "20") || 0;
-        const airfriction = Math.max(
-          0,
-          Math.min(0.5, parseFloat(simEl?.getAttribute("airfriction") || "0.15") || 0)
-        );
+        if (!simEl) continue;
+        const emId = numAttr(em, "id", 0);
+        const spriteId = em.hasAttribute("sprite_id") ? numAttr(em, "sprite_id", -1) : -1;
+        const fuseTime = numAttr(em, "fuse_time", 0);
+        const maxParticles = Math.max(0, Math.min(4000, numAttr(em, "max_num_particles", 0)));
+        const particlesPerFrame = Math.max(0, numAttr(em, "particles_per_frame", 0));
+        const burstPulse = Math.max(1, numAttr(em, "burst_pulse", 1));
+        const explosionAnimation = (em.getAttribute("explosion_animation") || "").trim();
+        const emName = (em.getAttribute("name") || "").trim();
+        const force = finiteFloat(simEl, "force", 0);
+        const direction = finiteFloat(simEl, "direction", 0);
+        const energy = finiteFloat(simEl, "energy", 0);
+        const rawShape = String(simEl.getAttribute("shape") || "sphere").toLowerCase();
+        const shape = rawShape === "cone" || rawShape === "plane" ? rawShape : "sphere";
+        const gravity = finiteFloat(simEl, "gravity", 0);
+        const airFriction = finiteFloat(simEl, "airfriction", 0);
         const pContainer = directChildren(em, "particles")[0] || null;
         const pEls = pContainer ? directChildren(pContainer, "particle") : [];
         const particles = [];
         for (let p = 0; p < pEls.length; p++) {
           const pEl = pEls[p];
-          const lifetime = Math.max(10, numAttr(pEl, "lifetime", 100));
-          const fade = pEl.getAttribute("fade") !== "false";
+          const lifeTime = finiteFloat(pEl, "lifetime", 20);
+          const fades = pEl.getAttribute("fade") === "true";
           const isEmitter = pEl.getAttribute("is_emitter") === "true";
           const fEls = directChildren(pEl, "frame");
           const frames = [];
           for (let f = 0; f < fEls.length; f++) {
             const fname = (fEls[f].getAttribute("name") || "").trim();
             if (!fname) continue;
-            const sprite = resolvedAssets.get(fname)?.sprite || findSpriteCanvas(fname);
-            if (sprite) frames.push(sprite);
+            const info = resolvedAssets.get(fname);
+            if (info && info.sprite) {
+              const dx = info.flipH ? info.x - info.sprite.width : -info.x;
+              const dy = info.flipV ? info.y - info.sprite.height : -info.y;
+              frames.push({
+                sprite: info.sprite,
+                x: info.x,
+                y: info.y,
+                flipH: info.flipH,
+                flipV: info.flipV,
+                dx,
+                dy,
+              });
+            } else {
+              const sprite = findSpriteCanvas(fname);
+              if (sprite) {
+                frames.push({ sprite, x: 0, y: 0, flipH: false, flipV: false, dx: 0, dy: 0 });
+              }
+            }
           }
-          if (frames.length) {
-            particles.push({ lifetime, fade, isEmitter, frames });
-          }
+          particles.push({ lifeTime, fades, isEmitter, frames });
         }
-        if (particles.length) {
-          particleSystems.set(emId, {
-            id: emId,
-            spriteId,
-            offsetY,
-            blend,
-            fuseTime,
-            maxParticles,
-            perFrame,
-            burstPulse,
-            force,
-            direction,
-            energy,
-            shape,
-            gravity,
-            airfriction,
-            particles,
-          });
-        }
+        const emitterObj = {
+          id: emId,
+          spriteId: spriteId >= 0 ? spriteId : null,
+          maxParticles,
+          particlesPerFrame,
+          burstPulse,
+          fuseTime,
+          explosionAnimation,
+          name: emName,
+          force,
+          direction,
+          energy,
+          shape,
+          gravity,
+          airFriction,
+          particles,
+        };
+        emitters.push(emitterObj);
+        emittersById.set(emId, emitterObj);
+      }
+      if (emitters.length) {
+        particleSystemsBySize.set(psSize, {
+          size: psSize,
+          canvasId: canvasId >= 0 ? canvasId : null,
+          offsetY,
+          blend,
+          bgColor,
+          emitters,
+          emittersById,
+        });
       }
     }
+    const chosenPs =
+      particleSystemsBySize.get(visSize) ||
+      particleSystemsBySize.get(64) ||
+      particleSystemsBySize.values().next().value ||
+      null;
+    const particleSystems = chosenPs ? chosenPs.emittersById : null;
 
     function resolveLayerColors(colorId, partColors) {
       if (colorId != null && colorsById.has(String(colorId))) {
@@ -1250,7 +1294,8 @@ window.SwfViewer = (() => {
       layerTags,
       layerMeta,
       specialTags,
-      particleSystems: particleSystems.size ? particleSystems : null,
+      particleSystems: particleSystems && particleSystems.size ? particleSystems : null,
+      particleSystemsBySize: particleSystemsBySize.size ? particleSystemsBySize : null,
       findTransition,
       hasShadowForDir,
       getVisibleStates,
@@ -1756,197 +1801,330 @@ window.SwfViewer = (() => {
     return encodeApng(encodedFrames, outW, outH);
   }
 
-  function createParticleRunner(ps, rocketLayer) {
-    let tick = 0;
+  /* ------------------------------------------------------------------------
+   * 3B Verlet Parçacık Fiziği Motoru
+   * Algoritma referansı: rustbbo (MIT License, Copyright (c) 2026 michyaraque)
+   * https://github.com/michyaraque/rustbbo
+   * ------------------------------------------------------------------------ */
+  const PS_TIME_STEP = 0.1;
+  const PS_FULL_SIZE = 64.0;
+  const PS_FLOOR_Y = 10.0;
+  const PS_MIN_LIFE = 10.0;
+  const PS_DEFAULT_LIFE = 20.0;
+  const PS_FADED = 0.5 / 255.0;
+  const PS_LOOP_COOLDOWN = 16;
+  const PS_UPDATE_INTERVAL_MS = 41.0;
+
+  function psTrailLength(blend) {
+    if (blend >= 1.0) return 1;
+    const kept = 1.0 - blend;
+    if (kept <= 0) return 1;
+    return Math.max(1, Math.ceil(Math.log(PS_FADED) / Math.log(kept)));
+  }
+
+  function psCreateBody(atX, atY, atZ, vx, vy, vz) {
+    return {
+      ax: atX,
+      ay: atY,
+      az: atZ,
+      lx: atX - vx * PS_TIME_STEP,
+      ly: atY - vy * PS_TIME_STEP,
+      lz: atZ - vz * PS_TIME_STEP,
+    };
+  }
+
+  function psStepBody(b, em) {
+    const f = em.airFriction;
+    const c1 = 2.0 - f;
+    const c2 = 1.0 - f;
+    const fallY = em.gravity * PS_TIME_STEP * PS_TIME_STEP;
+    const nx = b.ax * c1 - b.lx * c2;
+    const ny = b.ay * c1 - b.ly * c2 + fallY;
+    const nz = b.az * c1 - b.lz * c2;
+    b.lx = b.ax;
+    b.ly = b.ay;
+    b.lz = b.az;
+    b.ax = nx;
+    b.ay = ny;
+    b.az = nz;
+  }
+
+  function psScaleBody(b, ratio) {
+    b.ax *= ratio;
+    b.ay *= ratio;
+    b.az *= ratio;
+    b.lx *= ratio;
+    b.ly *= ratio;
+    b.lz *= ratio;
+  }
+
+  function psRandomSign(rng) {
+    const positive = rng() < 0.5;
+    const value = rng();
+    return positive ? value : -value;
+  }
+
+  function psRandomDirection(shape, rng) {
+    const x = psRandomSign(rng);
+    let y;
+    if (shape === "cone") {
+      y = -(rng() + 1.0);
+    } else if (shape === "plane") {
+      y = 0.0;
+    } else {
+      y = psRandomSign(rng);
+    }
+    const z = psRandomSign(rng);
+    const len = Math.hypot(x, y, z);
+    if (len > 0) return { x: x / len, y: y / len, z: z / len };
+    return { x: 0, y: 0, z: 0 };
+  }
+
+  function psParticleAlpha(p, fades) {
+    if (fades && p.lifeTime > 0 && p.age / p.lifeTime > p.fadeStart) {
+      const denom = p.lifeTime * (1.0 - p.fadeStart);
+      if (denom <= 0) return 0;
+      return Math.max(0, Math.min(1, (p.lifeTime - p.age) / denom));
+    }
+    return 1.0;
+  }
+
+  function createParticleRunner(system, emitter, canvasLayer, rng = Math.random) {
+    const canvasFrame =
+      canvasLayer && canvasLayer.frames && canvasLayer.frames[0] ? canvasLayer.frames[0] : null;
+    const areaX = canvasFrame ? canvasFrame.x : 0;
+    const areaY = canvasFrame ? canvasFrame.y : 0;
+    const areaW = canvasFrame && canvasFrame.sprite ? canvasFrame.sprite.width : 0;
+    const areaH = canvasFrame && canvasFrame.sprite ? canvasFrame.sprite.height : 0;
+    const isAdditive = canvasLayer ? canvasLayer.compositeOp === "lighter" : true;
+    const paints =
+      (system.bgColor >>> 24) === 0xff &&
+      system.blend < 1.0 &&
+      areaW > 1 &&
+      areaH > 1;
+    const physScale = system.size / PS_FULL_SIZE;
+
+    let trailCanvas = null;
+    let trailCtx = null;
+    if (paints && typeof document !== "undefined") {
+      trailCanvas = createCanvas(areaW, areaH);
+      trailCtx = trailCanvas.getContext("2d");
+      if (trailCtx) trailCtx.imageSmoothingEnabled = false;
+    }
+
+    let body = psCreateBody(0, 0, 0, 0, 0, 0);
+    let age = 0;
     let emitted = 0;
-    let cooldown = 0;
+    let burning = false;
+    let exploded = false;
     let particles = [];
-    let trail = [];
-    let rocketOffsetY = 0;
-    let rocketVy = ps.direction * (ps.energy / 11);
-    let burstY = -ps.offsetY;
+    let fading = 0;
+    let fresh = true;
+    let cooldown = 0;
 
     function reset() {
-      tick = 0;
+      const dirY = emitter.direction > 0 ? 1 : emitter.direction < 0 ? -1 : 0;
+      body = psCreateBody(0, 0, 0, 0, dirY * emitter.force, 0);
+      age = 0;
       emitted = 0;
-      cooldown = 0;
+      burning = false;
+      exploded = false;
       particles = [];
-      trail = [];
-      rocketOffsetY = 0;
-      rocketVy = ps.direction * (ps.energy / 11);
-      burstY = -ps.offsetY;
+      fading = 0;
+      fresh = true;
+      cooldown = 0;
+      if (trailCtx) trailCtx.clearRect(0, 0, areaW, areaH);
     }
 
-    function step() {
-      tick++;
-      if (tick < ps.fuseTime) {
-        rocketOffsetY += rocketVy;
-        rocketVy = rocketVy * (1 - ps.airfriction * 0.25) + ps.gravity / 60;
-      } else if (tick === ps.fuseTime) {
-        burstY = -ps.offsetY + rocketOffsetY;
-      }
+    function isEmissionActive() {
+      return age <= emitter.fuseTime || emitted < emitter.maxParticles || particles.length > 0;
+    }
 
-      if (tick >= ps.fuseTime && emitted < ps.maxParticles) {
-        if ((tick - ps.fuseTime) % ps.burstPulse === 0) {
-          const n = Math.min(ps.perFrame, ps.maxParticles - emitted);
-          const baseV = (ps.force > 0 ? ps.force : ps.energy) / 16;
-          for (let i = 0; i < n; i++) {
-            const tpl = ps.particles[Math.floor(Math.random() * ps.particles.length)];
-            let vx;
-            let vy;
-            if (ps.shape === "cone") {
-              const center = ps.direction > 0 ? Math.PI / 2 : -Math.PI / 2;
-              const angle = center + (Math.random() * 2 - 1) * 1.15;
-              const r = baseV * (0.4 + Math.random() * 0.8);
-              vx = Math.cos(angle) * r * 1.25;
-              vy = Math.sin(angle) * r * 0.55;
-            } else if (ps.shape === "plane") {
-              const angle = Math.random() * Math.PI * 2;
-              const r = baseV * (0.82 + Math.random() * 0.24);
-              vx = Math.cos(angle) * r;
-              vy = Math.sin(angle) * r * 0.5;
-            } else {
-              const theta = Math.random() * Math.PI * 2;
-              const cosPhi = Math.random() * 2 - 1;
-              const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
-              const r = baseV * (0.55 + Math.random() * 0.5);
-              vx = sinPhi * Math.cos(theta) * r;
-              vy = cosPhi * r * 0.88;
-            }
-            const maxLife = Math.max(10, Math.round(tpl.lifetime * (0.65 + Math.random() * 0.55)));
-            particles.push({
-              x: 0,
-              y: burstY,
-              vx,
-              vy,
-              age: 0,
-              maxLife,
-              fade: tpl.fade,
-              isEmitter: tpl.isEmitter,
-              frames: tpl.frames,
-              phase: Math.floor(Math.random() * tpl.frames.length),
-            });
-            emitted++;
-          }
-        }
+    function release() {
+      if (!emitter.particles.length) return;
+      const kindIdx = Math.floor(rng() * emitter.particles.length);
+      const kindObj = emitter.particles[kindIdx];
+      const kindLife = kindObj ? kindObj.lifeTime : PS_DEFAULT_LIFE;
+      for (let i = 0; i < emitter.particlesPerFrame; i++) {
+        const dir = psRandomDirection(emitter.shape, rng);
+        particles.push({
+          body: psCreateBody(
+            body.ax,
+            body.ay,
+            body.az,
+            dir.x * emitter.energy,
+            dir.y * emitter.energy,
+            dir.z * emitter.energy
+          ),
+          kind: kindIdx,
+          age: 0,
+          lifeTime: Math.floor(rng() * kindLife + PS_MIN_LIFE),
+          fadeStart: 0.5 + rng() * 0.5,
+        });
+        emitted++;
       }
+    }
 
-      const g = ps.gravity / 48;
-      const damp = 1 - ps.airfriction;
-      const trailDecay = Math.max(0.55, Math.min(0.92, ps.blend < 0.7 ? 0.72 : ps.blend));
-      const nextParticles = [];
+    function updateTrailCanvas() {
+      if (!trailCtx) return;
+      if (fresh) {
+        trailCtx.clearRect(0, 0, areaW, areaH);
+        fresh = false;
+      } else {
+        const kept = 1.0 - system.blend;
+        trailCtx.save();
+        trailCtx.globalCompositeOperation = "destination-in";
+        trailCtx.fillStyle = `rgba(0,0,0,${kept})`;
+        trailCtx.fillRect(0, 0, areaW, areaH);
+        trailCtx.restore();
+      }
+      trailCtx.save();
+      trailCtx.imageSmoothingEnabled = false;
+      trailCtx.globalCompositeOperation = isAdditive ? "lighter" : "source-over";
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        if (ps.blend < 1 && trail.length < 900) {
-          const sp =
-            p.frames[Math.min(p.frames.length - 1, Math.floor((p.age / p.maxLife) * p.frames.length))];
-          if (sp) {
-            trail.push({ x: p.x, y: p.y, sprite: sp, alpha: 0.75, decay: trailDecay, life: 7 });
-          }
-        }
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += g;
-        p.vx *= damp;
-        p.vy *= damp;
-        p.age++;
-        if (p.isEmitter && p.age % 3 === 0 && particles.length + nextParticles.length < 400) {
-          nextParticles.push({
-            x: p.x,
-            y: p.y,
-            vx: (Math.random() - 0.5) * 1.6,
-            vy: (Math.random() - 0.5) * 1.6,
-            age: 0,
-            maxLife: 10,
-            fade: true,
-            isEmitter: false,
-            frames: p.frames,
-          });
-        }
-        if (p.age < p.maxLife) {
-          nextParticles.push(p);
-        }
-      }
-      particles = nextParticles;
-
-      if (trail.length) {
-        const nextTrail = [];
-        for (let i = 0; i < trail.length; i++) {
-          const t = trail[i];
-          t.alpha *= t.decay;
-          t.life--;
-          if (t.life > 0 && t.alpha > 0.02) nextTrail.push(t);
-        }
-        trail = nextTrail;
-      }
-
-      if (emitted >= ps.maxParticles && particles.length === 0 && trail.length === 0) {
-        cooldown++;
-        if (cooldown >= 16) reset();
-      }
-    }
-
-    function draw(ctx, ox, oy, scale, frameIndex = 0) {
-      if (!ctx || !(scale > 0)) return;
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.imageSmoothingEnabled = false;
-
-      if (tick < ps.fuseTime && rocketLayer && rocketLayer.frames.length) {
-        const rf =
-          rocketLayer.frames[Math.floor(frameIndex / rocketLayer.repeat) % rocketLayer.frames.length];
-        if (rf) {
-          ctx.save();
-          ctx.globalAlpha = rocketLayer.alpha;
-          ctx.globalCompositeOperation = rocketLayer.compositeOp || "source-over";
-          ctx.translate(
-            Math.round(ox + (rf.x + (rf.flipH ? rf.sprite.width : 0)) * scale),
-            Math.round(oy + (rf.y + rocketOffsetY + (rf.flipV ? rf.sprite.height : 0)) * scale)
-          );
-          ctx.scale((rf.flipH ? -1 : 1) * scale, (rf.flipV ? -1 : 1) * scale);
-          ctx.drawImage(rf.sprite, 0, 0);
-          ctx.restore();
-        }
-      }
-
-      ctx.globalCompositeOperation = "lighter";
-      for (let i = 0; i < trail.length; i++) {
-        const t = trail[i];
-        const sp = t.sprite;
-        ctx.globalAlpha = Math.max(0, Math.min(1, t.alpha));
-        ctx.drawImage(
-          sp,
-          Math.round(ox + (t.x - sp.width / 2) * scale),
-          Math.round(oy + (t.y - sp.height / 2) * scale),
-          Math.max(1, Math.round(sp.width * scale)),
-          Math.max(1, Math.round(sp.height * scale))
+        const kind = emitter.particles[p.kind];
+        if (!kind || !kind.frames.length) continue;
+        const fr = kind.frames[p.age % kind.frames.length];
+        if (!fr || !fr.sprite) continue;
+        const sp = isAdditive ? getAdditiveSprite(fr.sprite) : fr.sprite;
+        const a = psParticleAlpha(p, kind.fades);
+        if (a <= 0) continue;
+        const sx = Math.floor(fr.dx - areaX + (p.body.ax - p.body.az) * physScale);
+        const sy = Math.floor(
+          fr.dy - areaY - system.offsetY * physScale + (p.body.ay + (p.body.ax + p.body.az) / 2.0) * physScale
         );
-      }
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        const progress = p.age / p.maxLife;
-        const sp =
-          p.frames.length <= 6
-            ? p.frames[(Math.floor(p.age / 2) + (p.phase || 0)) % p.frames.length]
-            : p.frames[Math.min(p.frames.length - 1, Math.floor(progress * p.frames.length))];
-        if (!sp) continue;
-        if (p.fade) {
-          ctx.globalAlpha = progress < 0.6 ? 1 : Math.max(0, 1 - (progress - 0.6) / 0.4);
+        trailCtx.globalAlpha = a;
+        if (fr.flipH || fr.flipV) {
+          trailCtx.save();
+          trailCtx.translate(sx + (fr.flipH ? sp.width : 0), sy + (fr.flipV ? sp.height : 0));
+          trailCtx.scale(fr.flipH ? -1 : 1, fr.flipV ? -1 : 1);
+          trailCtx.drawImage(sp, 0, 0);
+          trailCtx.restore();
         } else {
-          ctx.globalAlpha = progress < 0.85 ? 1 : Math.max(0, 1 - (progress - 0.85) / 0.15);
+          trailCtx.drawImage(sp, sx, sy);
         }
-        ctx.drawImage(
-          sp,
-          Math.round(ox + (p.x - sp.width / 2) * scale),
-          Math.round(oy + (p.y - sp.height / 2) * scale),
-          Math.max(1, Math.round(sp.width * scale)),
-          Math.max(1, Math.round(sp.height * scale))
-        );
+      }
+      trailCtx.restore();
+    }
+
+    function fadeTrailCanvas() {
+      if (!trailCtx) return;
+      const kept = 1.0 - system.blend;
+      trailCtx.save();
+      trailCtx.globalCompositeOperation = "destination-in";
+      trailCtx.fillStyle = `rgba(0,0,0,${kept})`;
+      trailCtx.fillRect(0, 0, areaW, areaH);
+      trailCtx.restore();
+    }
+
+    function step(noLoop = false) {
+      if (!isEmissionActive()) {
+        if (fading > 0) {
+          fading--;
+          if (paints) fadeTrailCanvas();
+          return true;
+        }
+        if (!noLoop) {
+          cooldown++;
+          if (cooldown >= PS_LOOP_COOLDOWN) reset();
+        }
+        return false;
+      }
+
+      exploded = exploded || burning;
+      age += 1;
+      const more = emitted < emitter.maxParticles;
+      if (age === emitter.fuseTime || (emitter.fuseTime <= 0 && !burning)) {
+        burning = true;
+        if (emitter.fuseTime <= 0) exploded = true;
+        if (more && age > 1) release();
+      }
+      if (age <= emitter.fuseTime || emitted < emitter.maxParticles) {
+        psStepBody(body, emitter);
+      }
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.age += 1;
+        psStepBody(p.body, emitter);
+      }
+      const next = [];
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (p.body.ay <= PS_FLOOR_Y && p.age <= p.lifeTime) {
+          next.push(p);
+        }
+      }
+      particles = next;
+      if (age > emitter.fuseTime && emitted < emitter.maxParticles && age % emitter.burstPulse === 0) {
+        release();
+      }
+      if (paints && exploded) {
+        fading = psTrailLength(system.blend);
+        updateTrailCanvas();
+      }
+      return true;
+    }
+
+    function getSpriteOffset(layerIndex) {
+      if (emitter.spriteId === layerIndex) {
+        return body.ay * physScale;
+      }
+      return null;
+    }
+
+    function hidesLayer(layerIndex) {
+      return (exploded && emitter.spriteId === layerIndex) || system.canvasId === layerIndex;
+    }
+
+    function draw(ctx, layerAlpha = 1, layerCompositeOp = "lighter") {
+      if (!ctx || (!exploded && fading <= 0)) return;
+      ctx.save();
+      if (paints && trailCanvas) {
+        ctx.globalAlpha = layerAlpha;
+        ctx.globalCompositeOperation = layerCompositeOp || "source-over";
+        ctx.drawImage(trailCanvas, areaX, areaY);
+      } else {
+        ctx.globalCompositeOperation = layerCompositeOp || "lighter";
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const kind = emitter.particles[p.kind];
+          if (!kind || !kind.frames.length) continue;
+          const fr = kind.frames[p.age % kind.frames.length];
+          if (!fr || !fr.sprite) continue;
+          const a = layerAlpha * psParticleAlpha(p, kind.fades);
+          if (a <= 0) continue;
+          const sp = isAdditive ? getAdditiveSprite(fr.sprite) : fr.sprite;
+          const px = Math.floor((p.body.ax - p.body.az) * physScale) + fr.dx;
+          const py =
+            Math.floor((p.body.ay + (p.body.ax + p.body.az) / 2.0 - system.offsetY) * physScale) +
+            fr.dy;
+          ctx.globalAlpha = a;
+          if (fr.flipH || fr.flipV) {
+            ctx.save();
+            ctx.translate(px + (fr.flipH ? sp.width : 0), py + (fr.flipV ? sp.height : 0));
+            ctx.scale(fr.flipH ? -1 : 1, fr.flipV ? -1 : 1);
+            ctx.drawImage(sp, 0, 0);
+            ctx.restore();
+          } else {
+            ctx.drawImage(sp, px, py);
+          }
+        }
       }
       ctx.restore();
     }
 
-    return { reset, step, draw };
+    reset();
+
+    return {
+      canvasId: system.canvasId,
+      reset,
+      step,
+      draw,
+      getSpriteOffset,
+      hidesLayer,
+      getState: () => ({ age, emitted, burning, exploded, count: particles.length, fading, body: { ...body } }),
+    };
   }
 
   function renderSceneFrame(
@@ -2010,21 +2188,37 @@ window.SwfViewer = (() => {
     ctx.translate(ox, oy);
     ctx.scale(totalScale, totalScale);
 
+    const activePr = viewOpts && viewOpts.particleRunner ? viewOpts.particleRunner : null;
+    let drewParticles = false;
     for (let i = 0; i < scene.layers.length; i++) {
       const layer = scene.layers[i];
-      if (viewOpts && viewOpts.skipLayerIndex != null && layer.index === viewOpts.skipLayerIndex) {
-        continue;
+      if (activePr) {
+        if (layer.index === activePr.canvasId) {
+          activePr.draw(ctx, layer.alpha, layer.compositeOp);
+          drewParticles = true;
+          continue;
+        }
+        if (activePr.hidesLayer(layer.index)) {
+          continue;
+        }
       }
       const f = layer.frames[Math.floor(frameIndex / layer.repeat) % layer.frames.length];
       if (!f) continue;
+      const liftY = activePr ? activePr.getSpriteOffset(layer.index) : null;
 
       ctx.save();
       ctx.globalAlpha = layer.alpha;
       ctx.globalCompositeOperation = layer.compositeOp || "source-over";
-      ctx.translate(f.x + (f.flipH ? f.sprite.width : 0), f.y + (f.flipV ? f.sprite.height : 0));
+      ctx.translate(
+        f.x + (f.flipH ? f.sprite.width : 0),
+        f.y + (liftY != null ? liftY : 0) + (f.flipV ? f.sprite.height : 0)
+      );
       ctx.scale(f.flipH ? -1 : 1, f.flipV ? -1 : 1);
       ctx.drawImage(f.sprite, 0, 0);
       ctx.restore();
+    }
+    if (activePr && !drewParticles) {
+      activePr.draw(ctx, 1, "lighter");
     }
 
     return { scale, ox, oy, totalScale };
@@ -2577,7 +2771,6 @@ window.SwfViewer = (() => {
         let lastTick = 0;
         let scene = null;
         let particleRunner = null;
-        let particleSkipLayer = null;
         let syncLayerRows = null;
         const stateButtons = [];
         let compactStatesMode = false;
@@ -2685,10 +2878,19 @@ window.SwfViewer = (() => {
           for (let i = 0; i < pairs.length; i++) {
             expand(model.buildScene(dir, pairs[i].transId, colorId, item.partcolors, opts));
           }
-          if (model.particleSystems && model.particleSystems.size) {
+          if (model.particleSystemsBySize && model.particleSystemsBySize.size) {
+            const psSys =
+              model.particleSystemsBySize.get(model.size) ||
+              model.particleSystemsBySize.values().next().value;
+            const physScale = (psSys ? psSys.size : model.size) / PS_FULL_SIZE;
             let maxReachY = 180;
-            for (const ps of model.particleSystems.values()) {
-              const reach = ps.offsetY + Math.min(160, (ps.energy / 11) * ps.fuseTime * 0.75) + 100;
+            for (const em of psSys ? psSys.emitters : []) {
+              const dirY = em.direction > 0 ? 1 : em.direction < 0 ? -1 : 0;
+              const rocketRise =
+                dirY < 0
+                  ? Math.min(200, Math.abs(em.force) * PS_TIME_STEP * em.fuseTime * physScale)
+                  : 0;
+              const reach = psSys.offsetY * physScale + rocketRise + 100 * physScale;
               if (reach > maxReachY) maxReachY = reach;
             }
             if (-maxReachY < minY) minY = -maxReachY;
@@ -2983,13 +3185,10 @@ window.SwfViewer = (() => {
               panX,
               panY,
               anchorBounds: dirBounds,
-              skipLayerIndex: particleRunner ? particleSkipLayer : null,
+              particleRunner,
             }
           );
           if (result && result.scale) lastScale = result.scale;
-          if (particleRunner && result && result.totalScale) {
-            particleRunner.draw(ctx, result.ox, result.oy, result.totalScale, frame);
-          }
         }
 
         function stopLoop() {
@@ -3004,18 +3203,19 @@ window.SwfViewer = (() => {
           if (!playing || !scene || !scene.hasAnimation || destroyed) return;
           lastTick = performance.now();
           let accMs = 0;
-          const stepMs = 1000 / ANIMATION_FPS;
           const tick = (now) => {
             if (destroyed || !playing || !scene || !scene.hasAnimation) {
               rafId = 0;
               return;
             }
+            const stepMs = particleRunner ? PS_UPDATE_INTERVAL_MS : 1000 / ANIMATION_FPS;
             const delta = Math.max(0, Math.min(250, now - lastTick));
             lastTick = now;
             accMs += delta;
             if (accMs >= stepMs) {
-              const steps = Math.floor(accMs / stepMs);
-              accMs -= steps * stepMs;
+              const rawSteps = Math.floor(accMs / stepMs);
+              const steps = Math.min(6, rawSteps);
+              accMs -= rawSteps * stepMs;
               if (activeTransition && frame + steps >= scene.duration) {
                 activeTransition = null;
                 rebuildScene(true);
@@ -3039,15 +3239,20 @@ window.SwfViewer = (() => {
           if (!next) return false;
           scene = next;
           frame = 0;
-          const psCfg = model.particleSystems ? model.particleSystems.get(stateId) : null;
-          if (psCfg) {
-            const rocketLayer = scene.layers.find((l) => l.index === psCfg.spriteId) || null;
-            particleRunner = createParticleRunner(psCfg, rocketLayer);
-            particleSkipLayer = psCfg.spriteId >= 0 ? psCfg.spriteId : null;
+          const psSys = model.particleSystemsBySize
+            ? model.particleSystemsBySize.get(model.size) ||
+              model.particleSystemsBySize.values().next().value
+            : null;
+          const emCfg = psSys ? psSys.emittersById.get(stateId) : null;
+          if (psSys && emCfg) {
+            const canvasLayer =
+              psSys.canvasId != null
+                ? scene.layers.find((l) => l.index === psSys.canvasId) || null
+                : null;
+            particleRunner = createParticleRunner(psSys, emCfg, canvasLayer);
             scene.hasAnimation = true;
           } else {
             particleRunner = null;
-            particleSkipLayer = null;
           }
           if (activeTransition) {
             playing = scene.hasAnimation;

@@ -83,7 +83,7 @@ body{background:var(--bg);color:var(--text)}
 .cloth-c[data-c="2"]{color:#f2994a}
 .cloth-preview{position:fixed;z-index:40;pointer-events:none;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--surface);box-shadow:0 12px 28px #0006;animation:tipIn 110ms cubic-bezier(.2,.7,.2,1)}
 .cloth-preview[hidden]{display:none!important}
-.cloth-preview canvas{position:static;inset:auto;width:112px;height:112px;display:block;image-rendering:pixelated}
+.cloth-preview canvas{position:static;inset:auto;width:auto;height:auto;display:block;image-rendering:pixelated}
 @keyframes tipIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
 #related{padding:12px 20px 8px;border-top:1px solid var(--line)}
 #related[hidden]{display:none!important}
@@ -202,10 +202,11 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
 <div id="props"></div>
 <div id="related" hidden></div>
 <footer lang="en">Not affiliated with or endorsed by Sulake / Habbo.</footer>
-<div id="clothPreview" class="cloth-preview" hidden><canvas width="56" height="56"></canvas></div>
+<div id="clothPreview" class="cloth-preview" hidden><canvas width="112" height="112"></canvas></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
-<script src="swf-viewer.js?v=36"></script>
+<script src="swf-viewer.js?v=37"></script>
 <script src="clothing-thumb.js?v=1"></script>
-<script src="imager.js?v=swf23"></script>
+<script src="avatar-renderer.js?v=1"></script>
+<script src="imager.js?v=swf24"></script>
 </html>

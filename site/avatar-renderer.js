@@ -700,30 +700,80 @@ window.AvatarRenderer = (() => {
    * Habbo İskelet / Çizim Sırası Sabitleri
    * ------------------------------------------------------------------------ */
   const HEAD_TYPES = new Set(["hd", "fc", "ey", "hr", "hrb", "ha", "he", "ea", "fa"]);
-  const LEFT_ARM_TYPES = new Set(["lh", "ls", "lc", "mcl", "ptl"]);
-  const RIGHT_ARM_TYPES = new Set(["rh", "rs", "rc", "mcr", "ptr"]);
-  const BODY_TYPES = new Set(["bd", "sh", "lg", "ch", "wa", "ca", "cp", "cc", "mc", "mco", "mcu", "pt"]);
+  const LEFT_ARM_TYPES = new Set(["lhs", "lh", "ls", "lc", "mcl", "ptl"]);
+  const RIGHT_ARM_TYPES = new Set(["rhs", "rh", "rs", "rc", "mcr", "ptr"]);
+  const BODY_TYPES = new Set(["bds", "bd", "sh", "lg", "ss", "ch", "wa", "ca", "cp", "cc", "mc", "mco", "mcu", "pt"]);
   const NO_TINT_TYPES = new Set(["ey", "ri", "li"]);
 
-  const FLIP_PART_MAP = { lh: "rh", rh: "lh", ls: "rs", rs: "ls", lc: "rc", rc: "lc", mcl: "mcr", mcr: "mcl", ptl: "ptr", ptr: "ptl" };
-
-  // Simetrik 3B çizim sırası: tüm sağ/sol çiftleri (kol, kol ağzı, aksesuar, pet)
-  // ve aynalı yönler (4=2, 5=1, 6=0) aynı anatomik kuraldan otomatik üretilir.
-  const ORD_L = ["lh", "ls", "lc", "mcl", "ptl", "li"];
-  const ORD_R = ["ri", "rh", "rs", "rc", "mcr", "ptr"];
-  const ORD_R_FRONT = ["rh", "rs", "rc", "mcr", "ptr", "ri"];
-  const ORD_T = ["bd", "sh", "lg", "ch", "cp", "cc", "wa", "ca", "mc", "pt"];
-  const ORD_H = ["hd", "fc", "ey", "hr", "hrb", "ha", "he", "ea", "fa"];
-  const DRAW_ORDER = {
-    0: ["mcu", ...ORD_L, ...ORD_T, ...ORD_R, ...ORD_H, "mco"],
-    1: ["mcu", ...ORD_L, ...ORD_T, ...ORD_H, ...ORD_R, "mco"],
-    2: ["mcu", ...ORD_L, ...ORD_T, ...ORD_H, ...ORD_R, "mco"],
-    3: ["mcu", ...ORD_T, ...ORD_L, ...ORD_R, ...ORD_H, "mco"],
-    4: ["mcu", ...ORD_R_FRONT, ...ORD_T, ...ORD_H, ...ORD_L, "mco"],
-    5: ["mcu", ...ORD_R_FRONT, ...ORD_T, ...ORD_H, ...ORD_L, "mco"],
-    6: ["mcu", ...ORD_R_FRONT, ...ORD_T, ...ORD_L, ...ORD_H, "mco"],
-    7: ["mcu", ...ORD_T, ...ORD_L, ...ORD_R_FRONT, ...ORD_H, "mco"],
+  const FLIP_PART_MAP = {
+    lhs: "rhs", rhs: "lhs",
+    lh: "rh", rh: "lh",
+    ls: "rs", rs: "ls",
+    lc: "rc", rc: "lc",
+    mcl: "mcr", mcr: "mcl",
+    ptl: "ptr", ptr: "ptl",
   };
+
+  // Habbo resmi geometri / partset katman grupları (arkadan öne)
+  const GEO_L = ["lhs", "lh", "ls", "lc", "mcl", "ptl"];
+  const GEO_R = ["rhs", "rh", "rs", "rc", "mcr", "ptr"];
+  const GEO_H = ["hd", "fc", "ey", "hr", "hrb", "fa", "ea", "ha", "he"];
+  const GEO_I = ["ri", "li"];
+  const GEO_T_STD = ["bds", "bd", "sh", "lg", "ss", "ch", "cp", "wa", "cc", "mc", "pt", "ca"];
+  const GEO_T_SIT = ["bds", "bd", "lg", "ch", "ss", "sh", "cp", "wa", "cc", "mc", "pt", "ca"];
+  const GEO_T_LAY = ["bds", "bd", "ch", "cp", "ss", "lg", "sh", "wa", "cc", "mc", "pt", "ca"];
+
+  function buildGeoOrder(tokens, T) {
+    const out = [];
+    for (const tk of tokens) {
+      if (tk === "L") out.push(...GEO_L);
+      else if (tk === "R") out.push(...GEO_R);
+      else if (tk === "H") out.push(...GEO_H);
+      else if (tk === "I") out.push(...GEO_I);
+      else if (tk === "T") out.push(...T);
+      else out.push(tk);
+    }
+    return out;
+  }
+
+  const GEO_DIR_TOKENS = {
+    0: ["L", "mcu", "I", "T", "H", "R", "mco"],
+    1: ["L", "mcu", "I", "T", "H", "R", "mco"],
+    2: ["mcu", "L", "T", "H", "I", "R", "mco"],
+    3: ["mcu", "T", "H", "I", "R", "L", "mco"],
+    4: ["mcu", "R", "T", "H", "I", "L", "mco"],
+    5: ["R", "mcu", "I", "T", "H", "L", "mco"],
+    6: ["R", "mcu", "I", "T", "H", "L", "mco"],
+    7: ["R", "L", "mcu", "I", "T", "H", "mco"],
+  };
+  const GEO_LAY_TOKENS = {
+    2: ["L", "mcu", "T", "H", "I", "R", "mco"],
+    4: ["R", "mcu", "T", "H", "I", "L", "mco"],
+  };
+
+  const GEO_DRAW_ORDER_STD = {};
+  const GEO_DRAW_ORDER_SIT = {};
+  for (let d = 0; d < 8; d++) {
+    GEO_DRAW_ORDER_STD[d] = buildGeoOrder(GEO_DIR_TOKENS[d], GEO_T_STD);
+    GEO_DRAW_ORDER_SIT[d] = buildGeoOrder(GEO_DIR_TOKENS[d], GEO_T_SIT);
+  }
+  const GEO_DRAW_ORDER_LAY = {
+    2: buildGeoOrder(GEO_LAY_TOKENS[2], GEO_T_LAY),
+    4: buildGeoOrder(GEO_LAY_TOKENS[4], GEO_T_LAY),
+  };
+
+  function getGeometryDrawOrder(action, effBaseDir) {
+    const d = ((Number(effBaseDir) || 0) % 8 + 8) % 8;
+    if (action === "lay") {
+      return GEO_DRAW_ORDER_LAY[d] || GEO_DRAW_ORDER_LAY[2];
+    }
+    if (action === "sit") {
+      return GEO_DRAW_ORDER_SIT[d] || GEO_DRAW_ORDER_SIT[2];
+    }
+    return GEO_DRAW_ORDER_STD[d] || GEO_DRAW_ORDER_STD[2];
+  }
+
+  const DRAW_ORDER = GEO_DRAW_ORDER_STD;
 
   const WLK_HEAD_DY = [0, 1, 0, 1];
   const LAY_GESTURE_MAP = {
@@ -990,7 +1040,7 @@ window.AvatarRenderer = (() => {
       const isLay = action === "lay";
       const effBaseDir = isLay ? (dir >= 4 && dir <= 6 ? 4 : 2) : dir;
       const HABBO_W = 64;
-      const FLIP_W = isLay ? 36 : 67;
+      const FLIP_W = isLay ? 36 : 64;
       const BASE_W = isLay ? 160 : 96;
       const BASE_H = 128;
       const padX = isLay ? 64 : (BASE_W - HABBO_W) / 2;
@@ -1001,12 +1051,8 @@ window.AvatarRenderer = (() => {
       const ctx = baseCanvas.getContext("2d");
       ctx.imageSmoothingEnabled = false;
 
-      let drawOrder = DRAW_ORDER[effBaseDir] || DRAW_ORDER[2];
-      if (effBaseDir === 3 && (carry > 0 || drink > 0)) {
-        drawOrder = ["mcu", ...ORD_T, ...ORD_L, ...ORD_H, ...ORD_R, "mco"];
-      } else if (effBaseDir === 4 && drink > 0) {
-        drawOrder = ["mcu", ...ORD_T, ...ORD_H, ...ORD_R_FRONT, ...ORD_L, "mco"];
-      }
+      const isSit = action === "sit";
+      const drawOrder = getGeometryDrawOrder(action, effBaseDir);
       const byType = new Map();
       for (const ap of activeParts) {
         if (headOnly && !HEAD_TYPES.has(ap.type)) continue;
@@ -1016,16 +1062,17 @@ window.AvatarRenderer = (() => {
       }
       for (const arr of byType.values()) arr.sort((a, b) => a.index - b.index);
 
-      const isSit = action === "sit";
       const walkBobY = action === "wlk" ? WLK_HEAD_DY[targetFrame % 4] : 0;
       let totalFrames = getAnimationFrameCount(cfg);
 
       for (const slotType of drawOrder) {
         const list = byType.get(slotType);
         if (!list || !list.length) continue;
-
         const isHead = HEAD_TYPES.has(slotType);
         const effDir = isLay ? effBaseDir : (isHead ? headDir : dir);
+        // Kafa yönü 7 olduğunda (arkadan görünüm) yüz ve gözler çizilmez.
+        if ((slotType === "fc" || slotType === "ey") && effDir === 7) continue;
+
         const flipBody = effDir === 4 || effDir === 5 || effDir === 6;
         const assetDir = flipBody ? 6 - effDir : effDir;
 
@@ -1262,6 +1309,108 @@ window.AvatarRenderer = (() => {
       return window.SwfViewer.encodeApng(frames, cw, ch);
     }
 
+    async function exportShowcaseApngBlob(cfg) {
+      const base = {
+        figure: cfg.figure,
+        scale: cfg.scale || 2,
+        gesture: cfg.gesture || "std",
+        carry: cfg.carry || 0,
+        drink: cfg.drink || 0,
+        sign: cfg.sign != null ? cfg.sign : -1,
+        headOnly: Boolean(cfg.headOnly),
+      };
+      const phases = [];
+      // 1. Başlangıç: dir=2 duruş
+      phases.push({ cfg: { ...base, dir: 2, headDir: 2, action: "std", wave: false }, durationMs: 1000 });
+      // 2. Tam 360° dönüş (2 -> 1 -> 0 -> 7 -> 6 -> 5 -> 4 -> 3 -> 2)
+      for (const d of [1, 0, 7, 6, 5, 4, 3]) {
+        phases.push({ cfg: { ...base, dir: d, headDir: d, action: "std", wave: false }, durationMs: 520 });
+      }
+      phases.push({ cfg: { ...base, dir: 2, headDir: 2, action: "std", wave: false }, durationMs: 720 });
+      // 3. Yürüme
+      phases.push({ cfg: { ...base, dir: 2, headDir: 2, action: "wlk", wave: false }, durationMs: 2640, forceAnimated: true, tickMs: 83 });
+      // 4. Oturma
+      phases.push({ cfg: { ...base, dir: 2, headDir: 2, action: "sit", wave: false }, durationMs: 1700 });
+      // 5. Yatma (yatışta ifade normal, el eşyası/tabela yok)
+      phases.push({
+        cfg: { ...base, dir: 2, headDir: 2, action: "lay", wave: false, gesture: "std", carry: 0, drink: 0, sign: -1 },
+        durationMs: 1900,
+      });
+      // 6. El sallama
+      phases.push({ cfg: { ...base, dir: 2, headDir: 2, action: "std", wave: true }, durationMs: 1920, forceAnimated: true, tickMs: 83 });
+      // 7. Bitiş: dir=2 duruş
+      phases.push({ cfg: { ...base, dir: 2, headDir: 2, action: "std", wave: false }, durationMs: 1200 });
+
+      const rendered = [];
+      let animTick = 0;
+      for (const ph of phases) {
+        const probe = await renderFrame(ph.cfg, animTick);
+        const tf = probe.totalFrames || 1;
+        if (!ph.forceAnimated && tf <= 1) {
+          rendered.push({ canvas: probe.canvas, ox: probe.originX, oy: probe.originY, delayMs: ph.durationMs });
+          continue;
+        }
+        const stepMs = ph.tickMs || (tf >= 4 ? 83 : 100);
+        const n = Math.max(1, Math.round(ph.durationMs / stepMs));
+        rendered.push({ canvas: probe.canvas, ox: probe.originX, oy: probe.originY, delayMs: stepMs });
+        animTick++;
+        for (let i = 1; i < n; i++) {
+          const res = await renderFrame(ph.cfg, animTick);
+          rendered.push({ canvas: res.canvas, ox: res.originX, oy: res.originY, delayMs: stepMs });
+          animTick++;
+        }
+      }
+
+      // Ortak ayak/merkez çıpasına göre hizala (yatma 160px ile ayakta 96px arasında zıplama olmasın)
+      let maxOX = 0, maxOY = 0, maxR = 0, maxB = 0;
+      for (const r of rendered) {
+        if (r.ox > maxOX) maxOX = r.ox;
+        if (r.oy > maxOY) maxOY = r.oy;
+        const rr = r.canvas.width - r.ox;
+        const bb = r.canvas.height - r.oy;
+        if (rr > maxR) maxR = rr;
+        if (bb > maxB) maxB = bb;
+      }
+      const W = maxOX + maxR;
+      const H = maxOY + maxB;
+
+      let minX = W, minY = H, maxX = -1, maxY = -1;
+      const aligned = rendered.map((r) => {
+        const c = createCanvas(W, H);
+        const ctx = c.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(r.canvas, maxOX - r.ox, maxOY - r.oy);
+        const data = ctx.getImageData(0, 0, W, H).data;
+        for (let y = 0; y < H; y++) {
+          const row = y * W * 4;
+          for (let x = 0; x < W; x++) {
+            if (data[row + x * 4 + 3] > 0) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        return { canvas: c, delayMs: r.delayMs };
+      });
+
+      if (maxX < minX) return exportPngBlob({ ...base, dir: 2, headDir: 2, action: "std", wave: false }, 0);
+      const pad = 2;
+      const cx = Math.max(0, minX - pad);
+      const cy = Math.max(0, minY - pad);
+      const cw = Math.min(W - cx, maxX - minX + 1 + pad * 2);
+      const ch = Math.min(H - cy, maxY - minY + 1 + pad * 2);
+      const frames = aligned.map((a) => {
+        const tmp = createCanvas(cw, ch);
+        const tCtx = tmp.getContext("2d");
+        tCtx.imageSmoothingEnabled = false;
+        tCtx.drawImage(a.canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+        return { rgba: tCtx.getImageData(0, 0, cw, ch).data, delayMs: a.delayMs };
+      });
+      return window.SwfViewer.encodeApng(frames, cw, ch);
+    }
+
     /* ----------------------------------------------------------------------
      * Seviye 1 + 2 Hibrit Gardırop Kutucuk Yükleyici
      * (Önce tek WebP atlasından anında çizer; yoksa lazy SWF + renksiz önbellek)
@@ -1288,11 +1437,6 @@ window.AvatarRenderer = (() => {
       const H = 128;
       const padX = (W - 64) / 2;
       const originY = 112;
-      const combined = createCanvas(W, H);
-      const cCtx = combined.getContext("2d");
-      cCtx.imageSmoothingEnabled = false;
-      const runs = [];
-
       const order = DRAW_ORDER[2];
       const byType = new Map();
       for (const p of partList) {
@@ -1301,39 +1445,63 @@ window.AvatarRenderer = (() => {
         byType.get(p[0]).push(p);
       }
 
-      for (const ptype of order) {
-        const group = byType.get(ptype);
-        if (!group) continue;
-        for (const p of group) {
-          const [type, pid, colorable, colorindex] = p;
-          const lid = getPartLibId(type, pid, setType, fallbackLib);
-          const lib = lid ? libs.get(lid) : null;
-          if (!lib) continue;
-          const asset = await getAsset(lib, "std", type, pid, 2, 0) || await getAsset(lib, "std", type, pid, 3, 0);
-          if (!asset) continue;
-          const src = asset.canvas;
-          const dx = asset.fliph ? padX + 64 - src.width + asset.ox : padX - asset.ox;
-          const dy = originY - asset.oy;
-          const drawOn = (tCtx) => {
-            tCtx.save();
-            if (asset.fliph) {
-              tCtx.translate(dx + src.width, dy);
-              tCtx.scale(-1, 1);
-              tCtx.drawImage(src, 0, 0);
+      const runDir = async (backView) => {
+        const tmp = createCanvas(W, H);
+        const tCtx = tmp.getContext("2d");
+        tCtx.imageSmoothingEnabled = false;
+        const rList = [];
+        for (const ptype of order) {
+          const group = byType.get(ptype);
+          if (!group) continue;
+          for (const p of group) {
+            const [type, pid, colorable, colorindex] = p;
+            const lid = getPartLibId(type, pid, setType, fallbackLib);
+            const lib = lid ? libs.get(lid) : null;
+            if (!lib) continue;
+            let asset = null;
+            let extraFlip = false;
+            if (!backView) {
+              asset = (await resolveAsset(lib, `h_std_${type}_${pid}_2_0`)) || (await resolveAsset(lib, `h_std_${type}_${pid}_3_0`));
             } else {
-              tCtx.drawImage(src, dx, dy);
+              asset = await resolveAsset(lib, `h_std_${type}_${pid}_6_0`);
+              if (!asset) {
+                const a0 = await resolveAsset(lib, `h_std_${type}_${pid}_0_0`);
+                if (a0) { asset = a0; extraFlip = true; }
+              }
+              if (!asset) asset = await resolveAsset(lib, `h_std_${type}_${pid}_7_0`);
             }
-            tCtx.restore();
-          };
-          drawOn(cCtx);
-          const ch = (!colorable || NO_TINT_TYPES.has(type)) ? 0 : (colorindex === 2 ? 2 : 1);
-          if (runs.length && runs[runs.length - 1].ch === ch) {
-            runs[runs.length - 1].draws.push(drawOn);
-          } else {
-            runs.push({ ch, draws: [drawOn] });
+            if (!asset) continue;
+            const src = asset.canvas;
+            const fh = extraFlip ? !asset.fliph : asset.fliph;
+            const dx = fh ? padX + 64 - src.width + asset.ox : padX - asset.ox;
+            const dy = originY - asset.oy;
+            const drawOn = (dCtx) => {
+              dCtx.save();
+              if (fh) {
+                dCtx.translate(dx + src.width, dy);
+                dCtx.scale(-1, 1);
+                dCtx.drawImage(src, 0, 0);
+              } else {
+                dCtx.drawImage(src, dx, dy);
+              }
+              dCtx.restore();
+            };
+            drawOn(tCtx);
+            const ch = (!colorable || NO_TINT_TYPES.has(type)) ? 0 : (colorindex === 2 ? 2 : 1);
+            if (rList.length && rList[rList.length - 1].ch === ch) {
+              rList[rList.length - 1].draws.push(drawOn);
+            } else {
+              rList.push({ ch, draws: [drawOn] });
+            }
           }
         }
-      }
+        return { canvas: tmp, runs: rList };
+      };
+
+      let picked = await runDir(false);
+      if (!picked.runs.length) picked = await runDir(true);
+      const combined = picked.canvas;
+      const runs = picked.runs;
       if (!runs.length) return null;
 
       const trimmed = trimCanvas(combined, 1);
@@ -1387,6 +1555,9 @@ window.AvatarRenderer = (() => {
       let recolorVer = 0;
       const liveTiles = new Set();
       const visibleTiles = new Set();
+      const paintQueue = new Set();
+      const PAINT_BUDGET_MS = 6;
+      let paintRaf = 0;
       let running = 0;
 
       function pump(myGen) {
@@ -1412,6 +1583,30 @@ window.AvatarRenderer = (() => {
         el.classList.remove("is-loading");
       }
 
+      function drainPaintQueue(myGen) {
+        paintRaf = 0;
+        if (myGen !== gen) return;
+        const start = performance.now();
+        for (const el of paintQueue) {
+          paintQueue.delete(el);
+          if (!el.isConnected || !visibleTiles.has(el)) continue;
+          paintIfNeeded(el);
+          if (performance.now() - start >= PAINT_BUDGET_MS) break;
+        }
+        if (paintQueue.size && myGen === gen) {
+          paintRaf = requestAnimationFrame(() => drainPaintQueue(myGen));
+        }
+      }
+
+      function schedulePaint(el, myGen) {
+        const m = tileMeta.get(el);
+        if (!m || m.paintedVer === recolorVer) return;
+        paintQueue.add(el);
+        if (!paintRaf) {
+          paintRaf = requestAnimationFrame(() => drainPaintQueue(myGen));
+        }
+      }
+
       function ensurePaintObserver(myGen) {
         if (paintObserver) return paintObserver;
         paintObserver = new IntersectionObserver(
@@ -1421,9 +1616,10 @@ window.AvatarRenderer = (() => {
               const el = entry.target;
               if (entry.isIntersecting) {
                 visibleTiles.add(el);
-                paintIfNeeded(el);
+                schedulePaint(el, myGen);
               } else {
                 visibleTiles.delete(el);
+                paintQueue.delete(el);
               }
             }
           },
@@ -1443,12 +1639,16 @@ window.AvatarRenderer = (() => {
         currentHex1 = hex1;
         currentHex2 = hex2;
         recolorVer++;
+        const immediate = visibleTiles.size <= 24;
+        const myGen = gen;
         for (const el of visibleTiles) {
           if (!el.isConnected) {
             visibleTiles.delete(el);
+            paintQueue.delete(el);
             continue;
           }
-          paintIfNeeded(el);
+          if (immediate) paintIfNeeded(el);
+          else schedulePaint(el, myGen);
         }
       }
 
@@ -1598,11 +1798,16 @@ window.AvatarRenderer = (() => {
           paintObserver.disconnect();
           paintObserver = null;
         }
+        if (paintRaf) {
+          cancelAnimationFrame(paintRaf);
+          paintRaf = 0;
+        }
         gridEl = null;
         liveJobs.clear();
         pending.length = 0;
         liveTiles.clear();
         visibleTiles.clear();
+        paintQueue.clear();
       }
 
       return { prepareCategory, recolorAll, reset };
@@ -1635,6 +1840,103 @@ window.AvatarRenderer = (() => {
       });
     }
 
+    const BACK_PREFER_RATIO = { ca: 1.14, cp: 1.14, wa: 1.14, cc: 1.5 };
+
+    async function renderPartRaw(setType, setObj, hex1, hex2) {
+      const partList = (setObj && setObj.p ? setObj.p : []).slice().sort((a, b) => (a[4] || 0) - (b[4] || 0));
+      const fallbackLib = resolveSetFallbackLib(setType, setObj);
+      const libIds = new Set();
+      for (const p of partList) {
+        if (setType === "hd" && !HEAD_TYPES.has(p[0])) continue;
+        const lid = getPartLibId(p[0], p[1], setType, fallbackLib);
+        if (lid) libIds.add(lid);
+      }
+      const libs = new Map();
+      await Promise.all(
+        Array.from(libIds).map(async (lid) => {
+          try { libs.set(lid, await loadSwf(clientUrl, lid)); } catch {}
+        })
+      );
+
+      const W = 96;
+      const H = 128;
+      const padX = (W - 64) / 2;
+      const originY = 112;
+      const order = DRAW_ORDER[2];
+      const byType = new Map();
+      for (const p of partList) {
+        if (setType === "hd" && !HEAD_TYPES.has(p[0])) continue;
+        if (!byType.has(p[0])) byType.set(p[0], []);
+        byType.get(p[0]).push(p);
+      }
+
+      const h1 = normalizeHex(hex1);
+      const h2 = normalizeHex(hex2) || h1;
+
+      const drawPass = async (backView) => {
+        const tmp = createCanvas(W, H);
+        const tCtx = tmp.getContext("2d");
+        tCtx.imageSmoothingEnabled = false;
+        let drawn = 0;
+        for (const ptype of order) {
+          const group = byType.get(ptype);
+          if (!group) continue;
+          for (const p of group) {
+            const [type, pid, colorable, colorindex] = p;
+            const lid = getPartLibId(type, pid, setType, fallbackLib);
+            const lib = lid ? libs.get(lid) : null;
+            if (!lib) continue;
+            let asset = null;
+            let extraFlip = false;
+            if (!backView) {
+              asset = (await resolveAsset(lib, `h_std_${type}_${pid}_2_0`)) || (await resolveAsset(lib, `h_std_${type}_${pid}_3_0`));
+            } else {
+              asset = await resolveAsset(lib, `h_std_${type}_${pid}_6_0`);
+              if (!asset) {
+                const a0 = await resolveAsset(lib, `h_std_${type}_${pid}_0_0`);
+                if (a0) { asset = a0; extraFlip = true; }
+              }
+              if (!asset) asset = await resolveAsset(lib, `h_std_${type}_${pid}_7_0`);
+            }
+            if (!asset) continue;
+            const tint = colorable && !NO_TINT_TYPES.has(type) ? (colorindex === 2 ? h2 : h1) : null;
+            const src = tint ? getTintedCanvas(asset.canvas, tint) : asset.canvas;
+            const fh = extraFlip ? !asset.fliph : asset.fliph;
+            const dx = fh ? padX + 64 - src.width + asset.ox : padX - asset.ox;
+            const dy = originY - asset.oy;
+            tCtx.save();
+            if (fh) {
+              tCtx.translate(dx + src.width, dy);
+              tCtx.scale(-1, 1);
+              tCtx.drawImage(src, 0, 0);
+            } else {
+              tCtx.drawImage(src, dx, dy);
+            }
+            tCtx.restore();
+            drawn++;
+          }
+        }
+        if (!drawn) return { canvas: tmp, px: 0 };
+        const data = tCtx.getImageData(0, 0, W, H).data;
+        let px = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 128) px++;
+        return { canvas: tmp, px };
+      };
+
+      const front = await drawPass(false);
+      let chosen = front;
+      if (front.px === 0 || BACK_PREFER_RATIO[setType]) {
+        const back = await drawPass(true);
+        const ratio = BACK_PREFER_RATIO[setType] || 1.5;
+        if (back.px > 0 && (front.px === 0 || (BACK_PREFER_RATIO[setType] && back.px > front.px * ratio))) {
+          chosen = back;
+        }
+      }
+      if (!chosen.px) return null;
+      const trimmed = trimCanvas(chosen.canvas, 1);
+      return { canvas: trimmed.canvas, width: trimmed.width, height: trimmed.height };
+    }
+
     return {
       clientUrl,
       palettes,
@@ -1646,8 +1948,10 @@ window.AvatarRenderer = (() => {
       preloadAtlases,
       getAnimationFrameCount,
       renderFrame,
+      renderPartRaw,
       exportPngBlob,
       exportApngBlob,
+      exportShowcaseApngBlob,
       createThumbLoader,
     };
   }
@@ -1657,5 +1961,7 @@ window.AvatarRenderer = (() => {
     parseFigureString,
     stringifyFigure,
     getAnimationFrameCount,
+    getGeometryDrawOrder,
+    DRAW_ORDER,
   };
 })();

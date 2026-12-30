@@ -139,10 +139,16 @@
         <button type="button" id="copyImgBtn" class="av-imager-btn av-imager-icon" title="Görseli kopyala" aria-label="Görseli kopyala">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
         </button>
-        <button type="button" id="dlBtn" class="av-imager-btn" title="PNG indir">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
-          <span id="dlLabel">PNG</span>
-        </button>
+        <div class="av-dl-wrap" id="dlWrap">
+          <button type="button" id="dlBtn" class="av-imager-btn" aria-haspopup="menu" aria-expanded="false" title="İndirme seçenekleri">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></svg>
+            <span id="dlLabel">PNG</span>
+          </button>
+          <div id="dlMenu" class="av-dl-menu" role="menu" aria-label="İndirme seçenekleri" hidden>
+            <button type="button" role="menuitem" id="dlShowcaseOpt">Animasyon döngüsü (APNG)</button>
+            <button type="button" role="menuitem" id="dlCurrentOpt">Mevcut görseli indir (PNG)</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -206,9 +212,14 @@
   </section>
 </main>
 
+<div id="tilePreview" class="av-tile-preview" hidden aria-hidden="true">
+  <canvas id="tilePreviewCanvas" width="112" height="112"></canvas>
+  <div id="tilePreviewCaption" class="av-tile-preview-cap" hidden></div>
+</div>
+
 <script defer src="common.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
-<script defer src="swf-viewer.js?v=36"></script>
+<script defer src="swf-viewer.js?v=37"></script>
 <script defer src="avatar-renderer.js"></script>
 <script defer src="avatar.js"></script>
 </body>

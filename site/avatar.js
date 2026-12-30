@@ -125,8 +125,10 @@
     const isAnim = count > 1;
     const dlLabel = $("dlLabel");
     const dlBtn = $("dlBtn");
+    const dlCurrentOpt = $("dlCurrentOpt");
     if (dlLabel) dlLabel.textContent = isAnim ? "APNG" : "PNG";
-    if (dlBtn) dlBtn.title = isAnim ? "Animasyonlu APNG indir" : "PNG indir";
+    if (dlBtn) dlBtn.title = "İndirme seçenekleri";
+    if (dlCurrentOpt) dlCurrentOpt.textContent = isAnim ? "Mevcut animasyonu indir (APNG)" : "Mevcut görseli indir (PNG)";
     const playBtn = $("playBtn");
     if (playBtn) {
       playBtn.hidden = !isAnim;
@@ -585,16 +587,18 @@
       if (setObj.t) tags.push(setObj.t.toUpperCase());
       if (setObj.c === 2) tags.push("HC");
       const tagSuffix = tags.length ? ` · ${tags.join(", ")}` : "";
-      btn.title = setObj.n
-        ? `${setObj.n} (#${setObj.id}${tagSuffix})`
-        : `${catMeta?.label || catKey} #${setObj.id}${tagSuffix}`;
+      btn.setAttribute(
+        "aria-label",
+        setObj.n
+          ? `${setObj.n} (#${setObj.id}${tagSuffix})`
+          : `${catMeta?.label || catKey} #${setObj.id}${tagSuffix}`
+      );
       btn.setAttribute("aria-pressed", String(currentId === setObj.id));
 
       const cv = document.createElement("canvas");
       cv.width = 56;
       cv.height = 56;
       btn.append(cv);
-      btn.classList.add("is-loading");
 
       const idTag = document.createElement("span");
       idTag.className = "av-tile-id";
@@ -834,7 +838,7 @@
 
   async function runDownload(kind) {
     if (!state.engine) return;
-    setStatus("Hazırlanıyor…", true);
+    setStatus(kind === "showcase" ? "Döngü hazırlanıyor…" : "Hazırlanıyor…", true);
     try {
       if (kind === "smart") {
         const cfg = getRenderConfig();
@@ -848,6 +852,10 @@
           triggerDownload(blob, `habbo-avatar-${state.hotel}.png`);
           if (window.toast) window.toast("PNG indirildi");
         }
+      } else if (kind === "showcase") {
+        const blob = await state.engine.exportShowcaseApngBlob(getRenderConfig());
+        triggerDownload(blob, `habbo-avatar-${state.hotel}-dongu.apng.png`);
+        if (window.toast) window.toast("Animasyon döngüsü (APNG) indirildi");
       } else if (kind === "copy") {
         const blob = await state.engine.exportPngBlob(getRenderConfig(), state.frame);
         if (navigator.clipboard && window.ClipboardItem) {
@@ -1155,6 +1163,54 @@
       syncUrlFromState();
       drawAvatar(false);
     }
+
+    const stageEl = document.querySelector(".av-stage");
+    const avatarCanvasEl = $("avatarCanvas");
+    let dragPtrId = null;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let panX = 0;
+    let panY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    const applyPan = () => {
+      if (avatarCanvasEl) {
+        avatarCanvasEl.style.transform = panX || panY ? `translate(${panX}px, ${panY}px)` : "";
+      }
+    };
+    const endStageDrag = (e) => {
+      if (dragPtrId === null || (e && e.pointerId !== dragPtrId)) return;
+      if (stageEl && stageEl.hasPointerCapture?.(dragPtrId)) {
+        try { stageEl.releasePointerCapture(dragPtrId); } catch {}
+      }
+      dragPtrId = null;
+      stageEl?.classList.remove("is-dragging");
+    };
+    stageEl?.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.target.closest("button, .av-zoom, .av-stage-controls")) return;
+      dragPtrId = e.pointerId;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      startPanX = panX;
+      startPanY = panY;
+      stageEl.classList.add("is-dragging");
+      try { stageEl.setPointerCapture(e.pointerId); } catch {}
+    });
+    stageEl?.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== dragPtrId) return;
+      panX = Math.max(-160, Math.min(160, startPanX + (e.clientX - dragStartX)));
+      panY = Math.max(-140, Math.min(140, startPanY + (e.clientY - dragStartY)));
+      applyPan();
+    });
+    stageEl?.addEventListener("pointerup", endStageDrag);
+    stageEl?.addEventListener("pointercancel", endStageDrag);
+    stageEl?.addEventListener("dblclick", (e) => {
+      if (e.target.closest("button, .av-zoom, .av-stage-controls")) return;
+      panX = 0;
+      panY = 0;
+      applyPan();
+    });
     $("rotLeft")?.addEventListener("click", () => stepDirection(1));
     $("rotRight")?.addEventListener("click", () => stepDirection(-1));
     $("headRotBtn")?.addEventListener("click", (e) => {
@@ -1229,7 +1285,33 @@
     });
 
     $("copyImgBtn")?.addEventListener("click", () => runDownload("copy"));
-    $("dlBtn")?.addEventListener("click", () => runDownload("smart"));
+    const dlMenu = $("dlMenu");
+    const dlBtn = $("dlBtn");
+    const closeDlMenu = () => {
+      if (dlMenu) dlMenu.hidden = true;
+      if (dlBtn) dlBtn.setAttribute("aria-expanded", "false");
+    };
+    dlBtn?.addEventListener("click", () => {
+      if (!dlMenu) return;
+      const opening = dlMenu.hidden;
+      dlMenu.hidden = !opening;
+      dlBtn.setAttribute("aria-expanded", String(opening));
+    });
+    $("dlCurrentOpt")?.addEventListener("click", () => {
+      closeDlMenu();
+      runDownload("smart");
+    });
+    $("dlShowcaseOpt")?.addEventListener("click", () => {
+      closeDlMenu();
+      runDownload("showcase");
+    });
+    document.addEventListener("click", (e) => {
+      const wrap = $("dlWrap");
+      if (wrap && !wrap.contains(e.target)) closeDlMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeDlMenu();
+    });
 
     let searchTimer = null;
     $("search")?.addEventListener("input", (e) => {
@@ -1314,6 +1396,197 @@
       renderPalette();
       refreshAll();
     });
+
+    // Kıyafet kutucuğu üzerinde fareyle 2× büyüteç önizleme (sadece mouse; mobilde kapalı)
+    const tipEl = $("tilePreview");
+    const tipCanvas = $("tilePreviewCanvas");
+    const tipCap = $("tilePreviewCaption");
+    const partGrid = $("partGrid");
+    let tipShowTimer = null;
+    let tipTile = null;
+    let tipSeq = 0;
+    let scrollUntil = 0;
+    const HOVER_DELAY_MS = 450;
+    const rawPreviewCache = new Map();
+
+    function isTileDownscaled(cv, tile) {
+      if (tile && tile.dataset.scaled !== undefined) return tile.dataset.scaled === "1";
+      try {
+        const w = cv.width, h = cv.height;
+        const data = cv.getContext("2d").getImageData(0, 0, w, h).data;
+        let minX = w, minY = h, maxX = -1, maxY = -1;
+        for (let y = 0; y < h; y++) {
+          const row = y * w * 4;
+          for (let x = 0; x < w; x++) {
+            if (data[row + x * 4 + 3] > 128) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        const scaled = (minX <= 1 && maxX >= w - 2) || (minY <= 1 && maxY >= h - 2);
+        if (tile) tile.dataset.scaled = scaled ? "1" : "0";
+        return scaled;
+      } catch {
+        return false;
+      }
+    }
+
+    function positionTilePreview(tile) {
+      if (!tipEl || !tile) return;
+      const r = tile.getBoundingClientRect();
+      const pw = tipEl.offsetWidth || 128;
+      const ph = tipEl.offsetHeight || 128;
+      let left = r.left + r.width / 2 - pw / 2;
+      left = Math.max(8, Math.min(window.innerWidth - pw - 8, left));
+      let top = r.top - ph - 8;
+      if (top < 8) top = Math.min(window.innerHeight - ph - 8, r.bottom + 8);
+      tipEl.style.left = `${Math.round(left)}px`;
+      tipEl.style.top = `${Math.round(top)}px`;
+    }
+
+    function hideTilePreview() {
+      clearTimeout(tipShowTimer);
+      tipShowTimer = null;
+      tipTile = null;
+      tipSeq++;
+      if (tipEl) tipEl.hidden = true;
+    }
+
+    function paintRawPreview(raw, tile, setObj) {
+      const maxDim = 168;
+      let dw = raw.width * 2;
+      let dh = raw.height * 2;
+      if (dw > maxDim || dh > maxDim) {
+        const s = Math.min(maxDim / dw, maxDim / dh);
+        dw = Math.max(1, Math.round(dw * s));
+        dh = Math.max(1, Math.round(dh * s));
+      }
+      const cw = Math.max(112, dw);
+      const ch = Math.max(112, dh);
+      tipCanvas.width = cw;
+      tipCanvas.height = ch;
+      tipCanvas.style.width = `${cw}px`;
+      tipCanvas.style.height = `${ch}px`;
+      const ctx = tipCanvas.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.drawImage(raw.canvas, 0, 0, raw.width, raw.height, Math.round((cw - dw) / 2), Math.round((ch - dh) / 2), dw, dh);
+      if (tipCap) {
+        if (setObj.n) {
+          tipCap.textContent = setObj.n;
+          tipCap.hidden = false;
+        } else {
+          tipCap.hidden = true;
+        }
+      }
+      tipEl.hidden = false;
+      positionTilePreview(tile);
+    }
+
+    function paintAtlasPreview(src, tile, setObj) {
+      tipCanvas.width = 112;
+      tipCanvas.height = 112;
+      tipCanvas.style.width = "112px";
+      tipCanvas.style.height = "112px";
+      const tCtx = tipCanvas.getContext("2d");
+      tCtx.imageSmoothingEnabled = false;
+      tCtx.clearRect(0, 0, 112, 112);
+      tCtx.drawImage(src, 0, 0, 112, 112);
+      if (tipCap) {
+        if (setObj.n) {
+          tipCap.textContent = setObj.n;
+          tipCap.hidden = false;
+        } else {
+          tipCap.hidden = true;
+        }
+      }
+      tipEl.hidden = false;
+      positionTilePreview(tile);
+    }
+
+    function showTilePreview(tile) {
+      if (!tipEl || !tipCanvas || !state.engine) return;
+      const src = tile.querySelector("canvas");
+      if (!src || tile.classList.contains("is-loading") || tile.classList.contains("is-empty")) {
+        hideTilePreview();
+        return;
+      }
+      const id = Number(tile.dataset.id);
+      const catKey = state.activeCat;
+      const setObj = state.engine.setByTypeAndId.get(catKey)?.get(id);
+      if (!setObj) return;
+
+      const mySeq = ++tipSeq;
+      tipTile = tile;
+
+      // ~%95 normal 1:1 parçalarda anında 2× aç
+      if (!isTileDownscaled(src, tile) || typeof state.engine.renderPartRaw !== "function") {
+        paintAtlasPreview(src, tile, setObj);
+        return;
+      }
+
+      // ~%5 uzun parçalarda sıkışmış halini hiç göstermeden doğrudan gerçek 2× çiz
+      const [hex1, hex2] = getActiveColorHexes(catKey);
+      const cacheKey = `${state.hotel}|${catKey}|${setObj.id}|${hex1 || ""}|${hex2 || ""}`;
+      if (rawPreviewCache.has(cacheKey)) {
+        paintRawPreview(rawPreviewCache.get(cacheKey), tile, setObj);
+        return;
+      }
+
+      tipEl.hidden = true;
+      state.engine.renderPartRaw(catKey, setObj, hex1, hex2).then((raw) => {
+        if (mySeq !== tipSeq || tipTile !== tile) return;
+        if (raw) {
+          if (rawPreviewCache.size >= 80) {
+            rawPreviewCache.delete(rawPreviewCache.keys().next().value);
+          }
+          rawPreviewCache.set(cacheKey, raw);
+          paintRawPreview(raw, tile, setObj);
+        } else {
+          paintAtlasPreview(src, tile, setObj);
+        }
+      });
+    }
+
+    partGrid?.addEventListener("pointerover", (e) => {
+      if (e.pointerType !== "mouse") return;
+      if (performance.now() < scrollUntil) return;
+      const tile = e.target.closest(".av-tile[data-id]");
+      if (!tile) return;
+      const rect = partGrid.getBoundingClientRect();
+      if (e.clientX >= rect.left + partGrid.clientWidth) {
+        hideTilePreview();
+        return;
+      }
+      if (tile === tipTile) return;
+      hideTilePreview();
+      tipTile = tile;
+      tipShowTimer = setTimeout(() => {
+        if (performance.now() < scrollUntil) return;
+        showTilePreview(tile);
+      }, HOVER_DELAY_MS);
+    });
+    partGrid?.addEventListener("pointerout", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const rel = e.relatedTarget;
+      if (!rel || !rel.closest?.(".av-tile[data-id]")) {
+        hideTilePreview();
+      }
+    });
+    partGrid?.addEventListener("pointerleave", (e) => {
+      if (e.pointerType !== "mouse") return;
+      hideTilePreview();
+    });
+    partGrid?.addEventListener("scroll", () => {
+      scrollUntil = performance.now() + 220;
+      if (tipTile || tipShowTimer || (tipEl && !tipEl.hidden)) {
+        hideTilePreview();
+      }
+    }, { passive: true });
+    partGrid?.addEventListener("pointerdown", hideTilePreview, { passive: true });
   }
 
   restoreStateFromUrl();

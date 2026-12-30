@@ -329,12 +329,23 @@ def resolve_asset(lib, name, depth=0):
     return None
 
 
-def get_part_asset(lib, ptype, pid):
-    for d in (2, 3):
-        res = resolve_asset(lib, f"h_std_{ptype}_{pid}_{d}_0")
-        if res:
-            return res
-    return None
+def get_part_asset(lib, ptype, pid, back_view=False):
+    if not back_view:
+        for d in (2, 3):
+            res = resolve_asset(lib, f"h_std_{ptype}_{pid}_{d}_0")
+            if res:
+                return res
+        return None
+    # Back-view (dir=6): prefer native unflipped dir=6 (keeps back numbers readable),
+    # then mirror dir=0 horizontally, then fall back to dir=7.
+    res = resolve_asset(lib, f"h_std_{ptype}_{pid}_6_0")
+    if res:
+        return res
+    res0 = resolve_asset(lib, f"h_std_{ptype}_{pid}_0_0")
+    if res0:
+        im, ox, oy, fh, fv = res0
+        return (im, ox, oy, not fh, fv)
+    return resolve_asset(lib, f"h_std_{ptype}_{pid}_7_0")
 
 
 def part_channel(ptype, colorable, colorindex):
@@ -378,15 +389,19 @@ def resolve_part_lib(ptype, pid, cat, part_to_lib, fallback_lib):
     return lid
 
 
-def render_set_layers(cat, parts, part_to_lib, loaded_libs):
-    """Return ordered list of (channel, 56x56 RGBA Image) layers for a clothing set."""
-    sorted_parts = sorted(parts, key=lambda p: (DRAW_ORDER_INDEX.get(p[0], 99), p[4]))
-    fallback_lib = resolve_set_fallback_lib(cat, parts, part_to_lib)
+BACK_PREFER_CATS = {"ca", "cc", "cp", "wa"}
+BACK_RATIO_BY_CAT = {"ca": 1.14, "cp": 1.14, "wa": 1.14, "cc": 1.5}
+
+
+def _opaque_pixels(im):
+    hist = im.getchannel("A").histogram()
+    return sum(hist[129:])
+
+
+def render_dir_runs(cat, sorted_parts, part_to_lib, loaded_libs, fallback_lib, back_view=False):
     W, H = 96, 128
     pad_x = (W - 64) // 2
     origin_y = 112
-
-    # Collect drawable sprites in exact Z-order and group consecutive same-channel runs
     combined = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     runs = []
     for ptype, pid, colorable, colorindex, _idx in sorted_parts:
@@ -396,7 +411,7 @@ def render_set_layers(cat, parts, part_to_lib, loaded_libs):
         lib = loaded_libs.get(lid) if lid else None
         if not lib:
             continue
-        res = get_part_asset(lib, ptype, pid)
+        res = get_part_asset(lib, ptype, pid, back_view=back_view)
         if not res:
             continue
         im, ox, oy, fh, fv = res
@@ -406,6 +421,24 @@ def render_set_layers(cat, parts, part_to_lib, loaded_libs):
             runs[-1][1].append((im, ox, oy, fh, fv))
         else:
             runs.append((ch, [(im, ox, oy, fh, fv)]))
+    px = _opaque_pixels(combined) if runs else 0
+    return combined, runs, px
+
+
+def render_set_layers(cat, parts, part_to_lib, loaded_libs):
+    """Return ordered list of (channel, 56x56 RGBA Image) layers for a clothing set."""
+    sorted_parts = sorted(parts, key=lambda p: (DRAW_ORDER_INDEX.get(p[0], 99), p[4]))
+    fallback_lib = resolve_set_fallback_lib(cat, parts, part_to_lib)
+    W, H = 96, 128
+    pad_x = (W - 64) // 2
+    origin_y = 112
+
+    combined, runs, front_px = render_dir_runs(cat, sorted_parts, part_to_lib, loaded_libs, fallback_lib, back_view=False)
+    if front_px == 0 or cat in BACK_PREFER_CATS:
+        b_combined, b_runs, back_px = render_dir_runs(cat, sorted_parts, part_to_lib, loaded_libs, fallback_lib, back_view=True)
+        ratio = BACK_RATIO_BY_CAT.get(cat, 1.5)
+        if back_px > 0 and (front_px == 0 or (cat in BACK_PREFER_CATS and back_px > front_px * ratio)):
+            combined, runs = b_combined, b_runs
 
     if not runs:
         return None

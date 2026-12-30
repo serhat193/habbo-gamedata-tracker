@@ -329,37 +329,169 @@ window.setRelated=data=>{
 
 const AVATAR_CAT_LABELS={hd:"Yüz",hr:"Saç",ha:"Şapka",he:"Baş aksesuarı",ea:"Gözlük",fa:"Yüz aksesuarı",ch:"Üst",cp:"Desen",cc:"Ceket",ca:"Aksesuar",lg:"Alt",wa:"Kemer",sh:"Ayakkabı",mc:"Özel",pt:"Evcil"};
 const avatarDataCache=new Map();
+const avatarEngineCache=new Map();
 let lastHotel="TR";
 let lastClothingParams="";
 let clothingToken=0;
+
+const CLOTH_HOVER_DELAY_MS=450;
+const clothRawCache=new Map();
+let clothTipTimer=null;
+let clothTipCard=null;
+let clothTipSeq=0;
+let clothScrollUntil=0;
+
+function isClothTileDownscaled(cv,card){
+  if(card&&card.dataset.scaled!==undefined)return card.dataset.scaled==="1";
+  try{
+    const w=cv.width,h=cv.height;
+    const data=cv.getContext("2d").getImageData(0,0,w,h).data;
+    let minX=w,minY=h,maxX=-1,maxY=-1;
+    for(let y=0;y<h;y++){
+      const row=y*w*4;
+      for(let x=0;x<w;x++){
+        if(data[row+x*4+3]>128){
+          if(x<minX)minX=x;
+          if(x>maxX)maxX=x;
+          if(y<minY)minY=y;
+          if(y>maxY)maxY=y;
+        }
+      }
+    }
+    const scaled=(minX<=1&&maxX>=w-2)||(minY<=1&&maxY>=h-2);
+    if(card)card.dataset.scaled=scaled?"1":"0";
+    return scaled;
+  }catch{
+    return false;
+  }
+}
+
+function positionClothPreview(card){
+  const p=$("clothPreview");
+  if(!p||!card)return;
+  const r=card.getBoundingClientRect();
+  const pw=p.offsetWidth||128;
+  const ph=p.offsetHeight||128;
+  let left=r.left+r.width/2-pw/2;
+  left=Math.max(8,Math.min(window.innerWidth-pw-8,left));
+  let top=r.top-ph-8;
+  if(top<8)top=Math.min(window.innerHeight-ph-8,r.bottom+8);
+  p.style.left=Math.round(left)+"px";
+  p.style.top=Math.round(top)+"px";
+}
+
 function hideClothPreview(){
+  clearTimeout(clothTipTimer);
+  clothTipTimer=null;
+  clothTipCard=null;
+  clothTipSeq++;
   const p=$("clothPreview");
   if(p)p.hidden=true;
 }
 
-function showClothPreview(card,srcCanvas){
-  if(!window.matchMedia?.("(hover: hover)")?.matches)return;
+function paintClothAtlasPreview(src,card){
   const p=$("clothPreview");
   const dst=p?.querySelector("canvas");
-  if(!p||!dst||!srcCanvas||!(srcCanvas.width>0))return;
+  if(!p||!dst)return;
+  dst.width=112;
+  dst.height=112;
+  dst.style.width="112px";
+  dst.style.height="112px";
   const ctx=dst.getContext("2d");
   if(!ctx)return;
-  dst.width=srcCanvas.width;
-  dst.height=srcCanvas.height;
-  ctx.clearRect(0,0,dst.width,dst.height);
   ctx.imageSmoothingEnabled=false;
-  ctx.drawImage(srcCanvas,0,0);
-  const rect=card.getBoundingClientRect();
-  const boxW=130,boxH=130;
-  let left=rect.left+(rect.width-boxW)/2;
-  left=Math.max(8,Math.min(window.innerWidth-boxW-8,left));
-  const top=rect.top-boxH-8>=8?rect.top-boxH-8:rect.bottom+8;
-  p.style.left=Math.round(left)+"px";
-  p.style.top=Math.round(top)+"px";
+  ctx.clearRect(0,0,112,112);
+  ctx.drawImage(src,0,0,112,112);
   p.hidden=false;
+  positionClothPreview(card);
 }
 
-window.addEventListener("scroll",hideClothPreview,{passive:true});
+function paintClothRawPreview(raw,card){
+  const p=$("clothPreview");
+  const dst=p?.querySelector("canvas");
+  if(!p||!dst)return;
+  const maxDim=168;
+  let dw=raw.width*2;
+  let dh=raw.height*2;
+  if(dw>maxDim||dh>maxDim){
+    const s=Math.min(maxDim/dw,maxDim/dh);
+    dw=Math.max(1,Math.round(dw*s));
+    dh=Math.max(1,Math.round(dh*s));
+  }
+  const cw=Math.max(112,dw);
+  const ch=Math.max(112,dh);
+  dst.width=cw;
+  dst.height=ch;
+  dst.style.width=cw+"px";
+  dst.style.height=ch+"px";
+  const ctx=dst.getContext("2d");
+  if(!ctx)return;
+  ctx.imageSmoothingEnabled=false;
+  ctx.clearRect(0,0,cw,ch);
+  ctx.drawImage(raw.canvas,0,0,raw.width,raw.height,Math.round((cw-dw)/2),Math.round((ch-dh)/2),dw,dh);
+  p.hidden=false;
+  positionClothPreview(card);
+}
+
+function getAvatarEngine(hotel){
+  if(avatarEngineCache.has(hotel))return avatarEngineCache.get(hotel);
+  if(!window.AvatarRenderer?.createEngine)return Promise.resolve(null);
+  const p=getAvatarData(hotel)
+    .then(({data})=>(data?window.AvatarRenderer.createEngine(data):null))
+    .catch(()=>{avatarEngineCache.delete(hotel);return null});
+  avatarEngineCache.set(hotel,p);
+  return p;
+}
+
+function showClothPreview(card,src,meta){
+  const p=$("clothPreview");
+  const dst=p?.querySelector("canvas");
+  if(!p||!dst||!src||src.dataset.ready!=="1"||!(src.width>0)){
+    hideClothPreview();
+    return;
+  }
+  const mySeq=++clothTipSeq;
+  clothTipCard=card;
+
+  // Normal 1:1 parçalarda anında 2× aç (sıfır ağ isteği)
+  if(!isClothTileDownscaled(src,card)){
+    paintClothAtlasPreview(src,card);
+    return;
+  }
+
+  // Uzun/sıkıştırılmış parçalarda pop-out olmadan doğrudan gerçek 2× çiz
+  const [hex1,hex2]=PALETTE_DEFAULTS[meta.palette]||PALETTE_DEFAULTS["3"];
+  const cacheKey=`${meta.hotel}|${meta.cat}|${meta.id}|${hex1||""}|${hex2||""}`;
+  if(clothRawCache.has(cacheKey)){
+    paintClothRawPreview(clothRawCache.get(cacheKey),card);
+    return;
+  }
+
+  p.hidden=true;
+  getAvatarEngine(meta.hotel)
+    .then(engine=>(engine&&typeof engine.renderPartRaw==="function"?engine.renderPartRaw(meta.cat,meta.set,hex1,hex2):null))
+    .then(raw=>{
+      if(mySeq!==clothTipSeq||clothTipCard!==card)return;
+      if(raw){
+        if(clothRawCache.size>=80){
+          clothRawCache.delete(clothRawCache.keys().next().value);
+        }
+        clothRawCache.set(cacheKey,raw);
+        paintClothRawPreview(raw,card);
+      }else{
+        paintClothAtlasPreview(src,card);
+      }
+    })
+    .catch(()=>{
+      if(mySeq!==clothTipSeq||clothTipCard!==card)return;
+      paintClothAtlasPreview(src,card);
+    });
+}
+
+window.addEventListener("scroll",()=>{
+  clothScrollUntil=performance.now()+220;
+  if(clothTipCard||clothTipTimer||!$("clothPreview")?.hidden)hideClothPreview();
+},{passive:true});
 
 function getAvatarData(hotel){
   if(avatarDataCache.has(hotel))return avatarDataCache.get(hotel);
@@ -373,7 +505,7 @@ function getAvatarData(hotel){
           setMap.set(String(s.id),{cat,set:s,palette});
         }
       }
-      return {setMap};
+      return {data,setMap};
     })
     .catch(err=>{avatarDataCache.delete(hotel);throw err});
   avatarDataCache.set(hotel,p);
@@ -437,7 +569,11 @@ async function renderClothingStrip(item,hotel){
 
     const strip=document.createElement("div");
     strip.className="cloth-strip";
-    strip.addEventListener("scroll",hideClothPreview,{passive:true});
+    strip.addEventListener("scroll",()=>{
+      clothScrollUntil=performance.now()+220;
+      if(clothTipCard||clothTipTimer||!$("clothPreview")?.hidden)hideClothPreview();
+    },{passive:true});
+    strip.addEventListener("pointerdown",hideClothPreview,{passive:true});
     for(const h of hits){
       const a=document.createElement("a");
       a.className="cloth-card";
@@ -446,8 +582,22 @@ async function renderClothingStrip(item,hotel){
       a.title="Avatar Editörü'nde dene";
       const cv=document.createElement("canvas");
       cv.width=56;cv.height=56;
-      a.onmouseenter=()=>showClothPreview(a,cv);
-      a.onmouseleave=hideClothPreview;
+      cv.dataset.ready="0";
+      a.addEventListener("pointerenter",e=>{
+        if(e.pointerType!=="mouse")return;
+        if(performance.now()<clothScrollUntil)return;
+        if(a===clothTipCard)return;
+        hideClothPreview();
+        clothTipCard=a;
+        clothTipTimer=setTimeout(()=>{
+          if(performance.now()<clothScrollUntil||clothTipCard!==a)return;
+          showClothPreview(a,cv,{hotel,cat:h.cat,id:h.id,set:h.set,palette:h.palette});
+        },CLOTH_HOVER_DELAY_MS);
+      });
+      a.addEventListener("pointerleave",e=>{
+        if(e.pointerType!=="mouse")return;
+        hideClothPreview();
+      });
       const meta=document.createElement("span");
       meta.className="cloth-meta";
       const catEl=document.createElement("span");
@@ -473,7 +623,7 @@ async function renderClothingStrip(item,hotel){
       meta.append(catEl,subEl);
       a.append(cv,meta);
       strip.append(a);
-      drawClothingThumb(cv,h.cat,h.id,h.palette);
+      drawClothingThumb(cv,h.cat,h.id,h.palette).then(ok=>{if(ok)cv.dataset.ready="1"});
     }
     box.replaceChildren(head,strip);
     box.hidden=false;
