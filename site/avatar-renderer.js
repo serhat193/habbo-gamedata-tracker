@@ -1269,17 +1269,36 @@ window.AvatarRenderer = (() => {
       });
     }
 
-    async function exportApngBlob(cfg) {
+    const yieldToMain = () => new Promise((r) => setTimeout(r, 0));
+
+    function makeYielder(budgetMs = 16) {
+      let last = performance.now();
+      return async () => {
+        if (performance.now() - last >= budgetMs) {
+          await yieldToMain();
+          last = performance.now();
+        }
+      };
+    }
+
+    async function exportApngBlob(cfg, onProgress) {
+      const maybeYield = makeYielder(16);
+      const report = (p) => { if (typeof onProgress === "function") onProgress(p); };
       const first = await renderFrame(cfg, 0);
       const count = Math.max(getAnimationFrameCount(cfg), first.totalFrames || 1);
       if (count <= 1) return exportPngBlob(cfg, 0);
       const rendered = [first.canvas];
-      for (let f = 1; f < count; f++) rendered.push((await renderFrame(cfg, f)).canvas);
+      report(0.25 / count);
+      for (let f = 1; f < count; f++) {
+        rendered.push((await renderFrame(cfg, f)).canvas);
+        report((0.25 * (f + 1)) / count);
+        await maybeYield();
+      }
       const w = rendered[0].width;
       const h = rendered[0].height;
       let minX = w, minY = h, maxX = -1, maxY = -1;
-      for (const c of rendered) {
-        const data = c.getContext("2d").getImageData(0, 0, w, h).data;
+      for (let i = 0; i < rendered.length; i++) {
+        const data = rendered[i].getContext("2d").getImageData(0, 0, w, h).data;
         for (let y = 0; y < h; y++) {
           const row = y * w * 4;
           for (let x = 0; x < w; x++) {
@@ -1291,6 +1310,7 @@ window.AvatarRenderer = (() => {
             }
           }
         }
+        await maybeYield();
       }
       const pad = 2;
       if (maxX < minX) return exportPngBlob(cfg, 0);
@@ -1299,17 +1319,23 @@ window.AvatarRenderer = (() => {
       const cw = Math.min(w - cx, maxX - minX + 1 + pad * 2);
       const ch = Math.min(h - cy, maxY - minY + 1 + pad * 2);
       const delayMs = cfg.action === "wlk" || cfg.wave || count >= 4 ? 83 : 100;
-      const frames = rendered.map((c) => {
-        const tmp = createCanvas(cw, ch);
-        const tCtx = tmp.getContext("2d");
-        tCtx.imageSmoothingEnabled = false;
-        tCtx.drawImage(c, cx, cy, cw, ch, 0, 0, cw, ch);
-        return { rgba: tCtx.getImageData(0, 0, cw, ch).data, delayMs };
-      });
-      return window.SwfViewer.encodeApng(frames, cw, ch);
+      const scratch = createCanvas(cw, ch);
+      const sCtx = scratch.getContext("2d");
+      sCtx.imageSmoothingEnabled = false;
+      const frames = [];
+      for (let i = 0; i < rendered.length; i++) {
+        sCtx.clearRect(0, 0, cw, ch);
+        sCtx.drawImage(rendered[i], cx, cy, cw, ch, 0, 0, cw, ch);
+        frames.push({ rgba: sCtx.getImageData(0, 0, cw, ch).data, delayMs });
+        report(0.25 + (0.2 * (i + 1)) / rendered.length);
+        await maybeYield();
+      }
+      return window.SwfViewer.encodeApng(frames, cw, ch, (p) => report(0.45 + p * 0.55));
     }
 
-    async function exportShowcaseApngBlob(cfg) {
+    async function exportShowcaseApngBlob(cfg, onProgress) {
+      const maybeYield = makeYielder(16);
+      const report = (p) => { if (typeof onProgress === "function") onProgress(p); };
       const base = {
         figure: cfg.figure,
         scale: cfg.scale || 2,
@@ -1343,22 +1369,35 @@ window.AvatarRenderer = (() => {
 
       const rendered = [];
       let animTick = 0;
-      for (const ph of phases) {
+      for (let pi = 0; pi < phases.length; pi++) {
+        const ph = phases[pi];
         const probe = await renderFrame(ph.cfg, animTick);
         const tf = probe.totalFrames || 1;
         if (!ph.forceAnimated && tf <= 1) {
           rendered.push({ canvas: probe.canvas, ox: probe.originX, oy: probe.originY, delayMs: ph.durationMs });
+          report((0.25 * (pi + 1)) / phases.length);
+          await maybeYield();
           continue;
         }
         const stepMs = ph.tickMs || (tf >= 4 ? 83 : 100);
         const n = Math.max(1, Math.round(ph.durationMs / stepMs));
+        const phaseCache = new Map();
+        const useCycleCache = tf > 1 && tf < 64;
+        if (useCycleCache) phaseCache.set(animTick % tf, { canvas: probe.canvas, ox: probe.originX, oy: probe.originY });
         rendered.push({ canvas: probe.canvas, ox: probe.originX, oy: probe.originY, delayMs: stepMs });
         animTick++;
         for (let i = 1; i < n; i++) {
-          const res = await renderFrame(ph.cfg, animTick);
-          rendered.push({ canvas: res.canvas, ox: res.originX, oy: res.originY, delayMs: stepMs });
+          let entry = useCycleCache ? phaseCache.get(animTick % tf) : null;
+          if (!entry) {
+            const res = await renderFrame(ph.cfg, animTick);
+            entry = { canvas: res.canvas, ox: res.originX, oy: res.originY };
+            if (useCycleCache) phaseCache.set(animTick % tf, entry);
+          }
+          rendered.push({ canvas: entry.canvas, ox: entry.ox, oy: entry.oy, delayMs: stepMs });
           animTick++;
+          await maybeYield();
         }
+        report((0.25 * (pi + 1)) / phases.length);
       }
 
       // Ortak ayak/merkez çıpasına göre hizala (yatma 160px ile ayakta 96px arasında zıplama olmasın)
@@ -1374,26 +1413,41 @@ window.AvatarRenderer = (() => {
       const W = maxOX + maxR;
       const H = maxOY + maxB;
 
+      // Tekil canvas'lar için sınır taramasını bir kez yap (tekrarlayan kareler yeniden taranmaz)
+      const bboxCache = new Map();
       let minX = W, minY = H, maxX = -1, maxY = -1;
-      const aligned = rendered.map((r) => {
-        const c = createCanvas(W, H);
-        const ctx = c.getContext("2d");
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(r.canvas, maxOX - r.ox, maxOY - r.oy);
-        const data = ctx.getImageData(0, 0, W, H).data;
-        for (let y = 0; y < H; y++) {
-          const row = y * W * 4;
-          for (let x = 0; x < W; x++) {
-            if (data[row + x * 4 + 3] > 0) {
-              if (x < minX) minX = x;
-              if (x > maxX) maxX = x;
-              if (y < minY) minY = y;
-              if (y > maxY) maxY = y;
+      for (let i = 0; i < rendered.length; i++) {
+        const r = rendered[i];
+        let bb = bboxCache.get(r.canvas);
+        if (bb === undefined) {
+          const cw0 = r.canvas.width;
+          const ch0 = r.canvas.height;
+          const data = r.canvas.getContext("2d").getImageData(0, 0, cw0, ch0).data;
+          let bx0 = cw0, by0 = ch0, bx1 = -1, by1 = -1;
+          for (let y = 0; y < ch0; y++) {
+            const row = y * cw0 * 4;
+            for (let x = 0; x < cw0; x++) {
+              if (data[row + x * 4 + 3] > 0) {
+                if (x < bx0) bx0 = x;
+                if (x > bx1) bx1 = x;
+                if (y < by0) by0 = y;
+                if (y > by1) by1 = y;
+              }
             }
           }
+          bb = bx1 >= bx0 ? { bx0, by0, bx1, by1 } : null;
+          bboxCache.set(r.canvas, bb);
+          await maybeYield();
         }
-        return { canvas: c, delayMs: r.delayMs };
-      });
+        if (bb) {
+          const offX = maxOX - r.ox;
+          const offY = maxOY - r.oy;
+          if (offX + bb.bx0 < minX) minX = offX + bb.bx0;
+          if (offY + bb.by0 < minY) minY = offY + bb.by0;
+          if (offX + bb.bx1 > maxX) maxX = offX + bb.bx1;
+          if (offY + bb.by1 > maxY) maxY = offY + bb.by1;
+        }
+      }
 
       if (maxX < minX) return exportPngBlob({ ...base, dir: 2, headDir: 2, action: "std", wave: false }, 0);
       const pad = 2;
@@ -1401,14 +1455,25 @@ window.AvatarRenderer = (() => {
       const cy = Math.max(0, minY - pad);
       const cw = Math.min(W - cx, maxX - minX + 1 + pad * 2);
       const ch = Math.min(H - cy, maxY - minY + 1 + pad * 2);
-      const frames = aligned.map((a) => {
-        const tmp = createCanvas(cw, ch);
-        const tCtx = tmp.getContext("2d");
-        tCtx.imageSmoothingEnabled = false;
-        tCtx.drawImage(a.canvas, cx, cy, cw, ch, 0, 0, cw, ch);
-        return { rgba: tCtx.getImageData(0, 0, cw, ch).data, delayMs: a.delayMs };
-      });
-      return window.SwfViewer.encodeApng(frames, cw, ch);
+      const cropCanvas = createCanvas(cw, ch);
+      const cropCtx = cropCanvas.getContext("2d");
+      cropCtx.imageSmoothingEnabled = false;
+      const rgbaCache = new Map();
+      const frames = [];
+      for (let i = 0; i < rendered.length; i++) {
+        const r = rendered[i];
+        let rgba = rgbaCache.get(r.canvas);
+        if (!rgba) {
+          cropCtx.clearRect(0, 0, cw, ch);
+          cropCtx.drawImage(r.canvas, maxOX - r.ox - cx, maxOY - r.oy - cy);
+          rgba = cropCtx.getImageData(0, 0, cw, ch).data;
+          rgbaCache.set(r.canvas, rgba);
+          await maybeYield();
+        }
+        frames.push({ rgba, delayMs: r.delayMs });
+        report(0.25 + (0.2 * (i + 1)) / rendered.length);
+      }
+      return window.SwfViewer.encodeApng(frames, cw, ch, (p) => report(0.45 + p * 0.55));
     }
 
     /* ----------------------------------------------------------------------

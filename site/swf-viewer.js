@@ -124,14 +124,15 @@ window.SwfViewer = (() => {
     if (!(bytes instanceof Uint8Array)) {
       bytes = new Uint8Array(bytes);
     }
-    if (typeof window !== "undefined" && window.pako && typeof window.pako.deflate === "function") {
-      const out = window.pako.deflate(bytes);
-      return out instanceof Uint8Array ? out : new Uint8Array(out);
-    }
     if (typeof CompressionStream !== "undefined") {
       const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"));
       const buf = await new Response(stream).arrayBuffer();
       return new Uint8Array(buf);
+    }
+    if (typeof window !== "undefined" && window.pako && typeof window.pako.deflate === "function") {
+      await new Promise((r) => setTimeout(r, 0));
+      const out = window.pako.deflate(bytes, { level: 3 });
+      return out instanceof Uint8Array ? out : new Uint8Array(out);
     }
     throw new Error("Zlib sıkıştırıcı bulunamadı (pako/CompressionStream).");
   }
@@ -1345,10 +1346,20 @@ window.SwfViewer = (() => {
     return bestState;
   }
 
-  function renderSceneIntoBounds(scene, frameIndex, unionBounds, pad = 2) {
+  function renderSceneIntoBounds(
+    scene,
+    frameIndex,
+    unionBounds,
+    pad = 2,
+    particleRunner = null,
+    reuseCanvas = null
+  ) {
     const width = Math.max(1, Math.ceil(unionBounds.width) + pad * 2);
     const height = Math.max(1, Math.ceil(unionBounds.height) + pad * 2);
-    const canvas = createCanvas(width, height);
+    const canvas =
+      reuseCanvas && reuseCanvas.width === width && reuseCanvas.height === height
+        ? reuseCanvas
+        : createCanvas(width, height);
     const ctx = canvas.getContext("2d");
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1359,25 +1370,43 @@ window.SwfViewer = (() => {
     const oy = -Math.floor(unionBounds.minY) + pad;
     ctx.translate(ox, oy);
 
+    let drewParticles = false;
     for (let i = 0; i < scene.layers.length; i++) {
       const layer = scene.layers[i];
+      if (particleRunner) {
+        if (layer.index === particleRunner.canvasId) {
+          particleRunner.draw(ctx, layer.alpha, layer.compositeOp);
+          drewParticles = true;
+          continue;
+        }
+        if (particleRunner.hidesLayer(layer.index)) {
+          continue;
+        }
+      }
       const f = layer.frames[Math.floor(frameIndex / layer.repeat) % layer.frames.length];
       if (!f) continue;
+      const liftY = particleRunner ? particleRunner.getSpriteOffset(layer.index) : null;
 
       ctx.save();
       ctx.globalAlpha = layer.alpha;
       ctx.globalCompositeOperation = layer.compositeOp || "source-over";
-      ctx.translate(f.x + (f.flipH ? f.sprite.width : 0), f.y + (f.flipV ? f.sprite.height : 0));
+      ctx.translate(
+        f.x + (f.flipH ? f.sprite.width : 0),
+        f.y + (liftY != null ? liftY : 0) + (f.flipV ? f.sprite.height : 0)
+      );
       ctx.scale(f.flipH ? -1 : 1, f.flipV ? -1 : 1);
       ctx.drawImage(f.sprite, 0, 0);
       ctx.restore();
+    }
+    if (particleRunner && !drewParticles) {
+      particleRunner.draw(ctx, 1, "lighter");
     }
 
     return { canvas, ctx, width, height };
   }
 
-  function renderSceneCropped(scene, frameIndex, pad = 2) {
-    return renderSceneIntoBounds(scene, frameIndex, scene.bounds, pad);
+  function renderSceneCropped(scene, frameIndex, pad = 2, particleRunner = null) {
+    return renderSceneIntoBounds(scene, frameIndex, scene.bounds, pad, particleRunner);
   }
 
   /* ------------------------------------------------------------------------
@@ -1428,7 +1457,7 @@ window.SwfViewer = (() => {
     return raw;
   }
 
-  async function encodeApng(frames, width, height) {
+  async function encodeApng(frames, width, height, onProgress) {
     if (!frames || !frames.length) throw new Error("Dışa aktarılacak kare yok.");
     const isAnimated = frames.length > 1;
     const chunks = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])];
@@ -1452,10 +1481,35 @@ window.SwfViewer = (() => {
       chunks.push(makePngChunk("acTL", actl));
     }
 
+    const total = frames.length;
+    const compressedList = new Array(total);
+    const compressedCache = new Map();
+    const concurrency = Math.min(6, total);
+    let nextIdx = 0;
+    let done = 0;
+
+    async function worker() {
+      for (;;) {
+        const i = nextIdx++;
+        if (i >= total) return;
+        const rgba = frames[i].rgba;
+        let p = compressedCache.get(rgba);
+        if (!p) {
+          p = deflateBytes(rgbaToScanlines(rgba, width, height));
+          compressedCache.set(rgba, p);
+        }
+        compressedList[i] = await p;
+        done++;
+        if (typeof onProgress === "function") onProgress(done / total);
+      }
+    }
+
+    await Promise.all(Array.from({ length: concurrency }, worker));
+
     let seq = 0;
-    for (let i = 0; i < frames.length; i++) {
+    for (let i = 0; i < total; i++) {
       const f = frames[i];
-      const compressed = await deflateBytes(rgbaToScanlines(f.rgba, width, height));
+      const compressed = compressedList[i];
 
       if (isAnimated) {
         const fctl = new Uint8Array(26);
@@ -1539,7 +1593,7 @@ window.SwfViewer = (() => {
     return { canvas: out, ctx: outCtx, width: cropW, height: cropH, cropX, cropY };
   }
 
-  async function copySceneFrame(scene, frameIndex = 0) {
+  async function copySceneFrame(scene, frameIndex = 0, particleRunner = null) {
     if (!scene) throw new Error("Kopyalanacak sahne yok.");
     if (
       typeof navigator === "undefined" ||
@@ -1549,7 +1603,11 @@ window.SwfViewer = (() => {
     ) {
       throw new Error("Tarayıcı pano görsel kopyalamayı desteklemiyor.");
     }
-    const blobPromise = exportSceneBlob(scene, { animated: false, currentFrame: frameIndex });
+    const blobPromise = exportSceneBlob(scene, {
+      animated: false,
+      currentFrame: frameIndex,
+      particleRunner,
+    });
     try {
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]);
     } catch {
@@ -1564,7 +1622,7 @@ window.SwfViewer = (() => {
     const currentFrame = Number(options.currentFrame) || 0;
 
     if (!animated) {
-      const raw = renderSceneCropped(scene, currentFrame, 2);
+      const raw = renderSceneCropped(scene, currentFrame, 2, options.particleRunner || null);
       const { canvas, ctx, width, height } = trimCanvasTransparent(raw.canvas, 1);
       if (typeof canvas.toBlob === "function") {
         const blob = await new Promise((resolve) => {
@@ -1578,6 +1636,94 @@ window.SwfViewer = (() => {
       }
       const rgba = ctx.getImageData(0, 0, width, height).data;
       return encodeApng([{ rgba, delayMs: 100 }], width, height);
+    }
+
+    if (options.particleConfig) {
+      const { system, emitter, canvasLayer } = options.particleConfig;
+      const runner = createParticleRunner(system, emitter, canvasLayer);
+      let unionBounds = scene.bounds;
+      if (!canvasLayer) {
+        const physScale = system.size / PS_FULL_SIZE;
+        const dirY = emitter.direction > 0 ? 1 : emitter.direction < 0 ? -1 : 0;
+        const rocketRise =
+          dirY < 0
+            ? Math.min(200, Math.abs(emitter.force) * PS_TIME_STEP * emitter.fuseTime * physScale)
+            : 0;
+        const reach = system.offsetY * physScale + rocketRise + 100 * physScale;
+        const minX = Math.min(scene.bounds.minX, -125);
+        const maxX = Math.max(scene.bounds.maxX, 125);
+        const minY = Math.min(scene.bounds.minY, -reach);
+        const maxY = scene.bounds.maxY;
+        unionBounds = { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+      }
+
+      const MAX_PARTICLE_APNG_TICKS = 260;
+      const rawFrames = [];
+      let workCanvas = null;
+      let w = 0;
+      let h = 0;
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -1;
+      let maxY = -1;
+
+      for (let t = 0; t < MAX_PARTICLE_APNG_TICKS; t++) {
+        const rendered = renderSceneIntoBounds(scene, t, unionBounds, 2, runner, workCanvas);
+        workCanvas = rendered.canvas;
+        w = rendered.width;
+        h = rendered.height;
+        const rgba = new Uint8ClampedArray(rendered.ctx.getImageData(0, 0, w, h).data);
+        for (let y = 0; y < h; y++) {
+          const row = y * w * 4;
+          for (let x = 0; x < w; x++) {
+            if (rgba[row + x * 4 + 3] > 0) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        const alive = runner.step(true);
+        rawFrames.push({
+          rgba,
+          delayMs: alive ? Math.round(PS_UPDATE_INTERVAL_MS) : 450,
+        });
+        if (!alive) break;
+      }
+
+      if (rawFrames.length <= 1) {
+        return exportSceneBlob(scene, {
+          animated: false,
+          currentFrame,
+          particleRunner: runner,
+        });
+      }
+
+      let cropX = 0;
+      let cropY = 0;
+      let cropW = w;
+      let cropH = h;
+      if (maxX >= minX && maxY >= minY) {
+        cropX = Math.max(0, minX - 1);
+        cropY = Math.max(0, minY - 1);
+        cropW = Math.min(w - cropX, maxX - minX + 3);
+        cropH = Math.min(h - cropY, maxY - minY + 3);
+      }
+
+      const encodedFrames =
+        cropX === 0 && cropY === 0 && cropW === w && cropH === h
+          ? rawFrames
+          : rawFrames.map((fr) => {
+              const out = new Uint8ClampedArray(cropW * cropH * 4);
+              for (let y = 0; y < cropH; y++) {
+                const srcStart = ((cropY + y) * w + cropX) * 4;
+                out.set(fr.rgba.subarray(srcStart, srcStart + cropW * 4), y * cropW * 4);
+              }
+              return { rgba: out, delayMs: fr.delayMs };
+            });
+
+      return encodeApng(encodedFrames, cropW, cropH);
     }
 
     // Ardışık özdeş kareleri tek karede birleştir (maks. 120 benzersiz kare)
@@ -2771,6 +2917,7 @@ window.SwfViewer = (() => {
         let lastTick = 0;
         let scene = null;
         let particleRunner = null;
+        let particleConfig = null;
         let syncLayerRows = null;
         const stateButtons = [];
         let compactStatesMode = false;
@@ -3250,9 +3397,11 @@ window.SwfViewer = (() => {
                 ? scene.layers.find((l) => l.index === psSys.canvasId) || null
                 : null;
             particleRunner = createParticleRunner(psSys, emCfg, canvasLayer);
+            particleConfig = { system: psSys, emitter: emCfg, canvasLayer };
             scene.hasAnimation = true;
           } else {
             particleRunner = null;
+            particleConfig = null;
           }
           if (activeTransition) {
             playing = scene.hasAnimation;
@@ -4153,7 +4302,7 @@ window.SwfViewer = (() => {
         async function doCopy() {
           if (!scene || destroyed) return;
           try {
-            await copySceneFrame(scene, frame);
+            await copySceneFrame(scene, frame, particleRunner);
             if (destroyed) return;
             setCopyIcon(true);
             try {
@@ -4180,7 +4329,13 @@ window.SwfViewer = (() => {
             ? `${activeTransition.from}_to_${activeTransition.to}`
             : `s${visibleStates[stateIdx]}`;
           runExport(
-            () => exportSceneBlob(scene, { animated, currentFrame: frame }),
+            () =>
+              exportSceneBlob(scene, {
+                animated,
+                currentFrame: frame,
+                particleRunner,
+                particleConfig,
+              }),
             suffix
           );
         }

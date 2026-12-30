@@ -836,15 +836,30 @@
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
+  let exportBusy = false;
+
   async function runDownload(kind) {
-    if (!state.engine) return;
-    setStatus(kind === "showcase" ? "Döngü hazırlanıyor…" : "Hazırlanıyor…", true);
+    if (!state.engine || exportBusy) return;
+    exportBusy = true;
+    const dlBtn = $("dlBtn");
+    if (dlBtn) dlBtn.disabled = true;
+    const label = kind === "showcase" ? "Döngü hazırlanıyor…" : "Hazırlanıyor…";
+    let lastPct = -1;
+    const onProgress = (ratio) => {
+      const pct = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+      if (pct !== lastPct) {
+        lastPct = pct;
+        setStatus(`${label} %${pct}`, true);
+      }
+    };
+    setStatus(label, true);
+    await new Promise((r) => requestAnimationFrame(r));
     try {
       if (kind === "smart") {
         const cfg = getRenderConfig();
         const isAnim = Math.max(AvatarRenderer.getAnimationFrameCount(cfg), state.detectedFrames || 1) > 1;
         if (isAnim) {
-          const blob = await state.engine.exportApngBlob(cfg);
+          const blob = await state.engine.exportApngBlob(cfg, onProgress);
           triggerDownload(blob, `habbo-avatar-${state.hotel}.apng.png`);
           if (window.toast) window.toast("APNG indirildi");
         } else {
@@ -853,7 +868,7 @@
           if (window.toast) window.toast("PNG indirildi");
         }
       } else if (kind === "showcase") {
-        const blob = await state.engine.exportShowcaseApngBlob(getRenderConfig());
+        const blob = await state.engine.exportShowcaseApngBlob(getRenderConfig(), onProgress);
         triggerDownload(blob, `habbo-avatar-${state.hotel}-dongu.apng.png`);
         if (window.toast) window.toast("Animasyon döngüsü (APNG) indirildi");
       } else if (kind === "copy") {
@@ -869,6 +884,8 @@
       console.error(err);
       if (window.toast) window.toast(err.message || "İşlem başarısız");
     } finally {
+      exportBusy = false;
+      if (dlBtn) dlBtn.disabled = false;
       setStatus("", false);
     }
   }
