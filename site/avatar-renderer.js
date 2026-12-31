@@ -421,6 +421,7 @@ window.AvatarRenderer = (() => {
     const offsets = new Map();
     const aliases = new Map();
     let manifestName = libId;
+    let animationXml = null;
 
     for (const bin of binaries) {
       const str = textDecoder.decode(bin).replace(/\0+$/, "").trim();
@@ -429,6 +430,10 @@ window.AvatarRenderer = (() => {
       if (doc.querySelector("parsererror")) continue;
       const root = doc.documentElement;
       const rootTag = (root.localName || root.tagName || "").toLowerCase();
+      if (rootTag === "animation") {
+        animationXml = str;
+        continue;
+      }
       if (rootTag !== "manifest") continue;
 
       const libEl = root.querySelector("library");
@@ -479,7 +484,32 @@ window.AvatarRenderer = (() => {
       }
     }
 
-    return { libId, assets, aliases, offsets };
+    return { libId, assets, aliases, offsets, animationXml };
+  }
+
+  let effectsModulePromise = null;
+  function ensureEffectsModule() {
+    if (window.AvatarEffects) return Promise.resolve(window.AvatarEffects);
+    if (effectsModulePromise) return effectsModulePromise;
+    effectsModulePromise = new Promise((resolve, reject) => {
+      if (typeof document === "undefined" || !document.createElement) {
+        reject(new Error("AvatarEffects yüklenemedi."));
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = "avatar-effects.js?v=6";
+      s.async = true;
+      s.onload = () => {
+        if (window.AvatarEffects) resolve(window.AvatarEffects);
+        else reject(new Error("AvatarEffects tanımlanmadı."));
+      };
+      s.onerror = () => {
+        effectsModulePromise = null;
+        reject(new Error("avatar-effects.js yüklenemedi."));
+      };
+      (document.head || document.documentElement).appendChild(s);
+    });
+    return effectsModulePromise;
   }
 
   async function resolveAsset(lib, name, depth = 0) {
@@ -618,7 +648,7 @@ window.AvatarRenderer = (() => {
             }
             posMaps[cat] = m;
           }
-          return { fmt, v: data.v || "1", cell: data.cell || ATLAS_CELL, cols: data.cols || 16, posMaps, hi: data.hi || null };
+          return { fmt, v: data.v || "1", cell: data.cell || ATLAS_CELL, cols: data.cols || 16, posMaps, hi: data.hi || null, fx: data.fx || null };
         })
         .catch(() => null);
     }
@@ -964,6 +994,44 @@ window.AvatarRenderer = (() => {
       return null;
     }
 
+    let effectMapPromise = null;
+    async function loadEffectMap() {
+      const fxMod = await ensureEffectsModule();
+      if (!effectMapPromise) {
+        effectMapPromise = (async () => {
+          let xmlText = await idbGet(mapDbPromise, MAP_IDB_STORE, "effectmap:" + clientUrl);
+          if (!xmlText || typeof xmlText !== "string") {
+            const buf = await fetchWithTimeout(clientUrl + "effectmap.xml", 15000);
+            xmlText = textDecoder.decode(buf);
+            idbPut(mapDbPromise, MAP_IDB_STORE, "effectmap:" + clientUrl, xmlText);
+          }
+          return fxMod.parseEffectMapXml(xmlText);
+        })().catch((err) => {
+          effectMapPromise = null;
+          throw err;
+        });
+      }
+      return effectMapPromise;
+    }
+
+    async function getEffectsList() {
+      const em = await loadEffectMap();
+      return { dances: em.dances.slice(), effects: em.effects.slice() };
+    }
+
+    async function loadEffectData(effectKey) {
+      const fxMod = await ensureEffectsModule();
+      const em = await loadEffectMap();
+      const entry = em.byId[String(effectKey)];
+      if (!entry) return null;
+      const lib = await loadSwf(clientUrl, entry.lib);
+      if (!lib) return null;
+      if (!lib._parsedAnim && lib.animationXml) {
+        lib._parsedAnim = fxMod.parseEffectAnimationXml(lib.animationXml);
+      }
+      return { entry, lib, anim: lib._parsedAnim || null, fxMod };
+    }
+
     /* ----------------------------------------------------------------------
      * Tam avatar çizimi
      * ---------------------------------------------------------------------- */
@@ -979,9 +1047,86 @@ window.AvatarRenderer = (() => {
       const sign = cfg.sign != null && cfg.sign !== "" && Number(cfg.sign) >= 0 ? Number(cfg.sign) : -1;
       const headOnly = Boolean(cfg.headOnly);
       const scale = Math.max(1, Math.min(4, Math.round(Number(cfg.scale) || 1)));
+      const dance = Number(cfg.dance) || 0;
+      const effect = Number(cfg.effect) || 0;
+      const isLay = action === "lay";
+      const isSit = action === "sit";
+
+      let danceData = null;
+      let fxData = null;
+      if (!headOnly && !isLay) {
+        const tasks = [];
+        if (dance >= 1 && dance <= 4 && !isSit) {
+          tasks.push(loadEffectData("dance." + dance).then((d) => { danceData = d; }).catch(() => {}));
+        }
+        if (effect > 0) {
+          tasks.push(loadEffectData(String(effect)).then((d) => { fxData = d; }).catch(() => {}));
+        }
+        if (tasks.length) await Promise.all(tasks);
+      }
+
+      const fxMod = (fxData && fxData.fxMod) || (danceData && danceData.fxMod) || null;
+      const activeOverrides = [];
+      if (isSit) activeOverrides.push("sit", "Sit");
+      else if (isLay) activeOverrides.push("lay", "Lay");
+      else if (action === "wlk") activeOverrides.push("mv", "wlk", "Move");
+      if (wave) activeOverrides.push("wav", "Wave");
+      if (drink > 0) activeOverrides.push("usei", "UseItem");
+      if (carry > 0) activeOverrides.push("cri", "CarryItem");
+      if (sign >= 0) activeOverrides.push("sig", "Sign");
+      activeOverrides.push("std", "Default");
+      const danceRes = danceData && danceData.anim ? fxMod.resolveFrameState(danceData.anim, targetFrame, activeOverrides) : { frame: null, frameCount: 0 };
+      const fxRes = fxData && fxData.anim ? fxMod.resolveFrameState(fxData.anim, targetFrame, activeOverrides) : { frame: null, frameCount: 0 };
+      const fxSpriteRes = fxData && fxData.anim ? fxMod.resolveFrameState(fxData.anim, targetFrame, []) : { frame: null, frameCount: 0 };
+      const mergedFxFxs = Object.assign(
+        {},
+        (fxSpriteRes.frame && fxSpriteRes.frame.fxs) || {},
+        (fxRes.frame && fxRes.frame.fxs) || {}
+      );
 
       const activeParts = [];
       const hiddenTypes = new Set();
+      const fxHiddenTypes = new Set();
+      const fxReplacedTypes = new Map();
+
+      if (fxData && fxData.anim && Array.isArray(fxData.anim.removes)) {
+        for (const rt of fxData.anim.removes) fxHiddenTypes.add(rt);
+      }
+
+      const refEffectLibs = new Map();
+      const loadRefEffectLib = async (baseName) => {
+        const m = /^fx(\d+)_/i.exec(String(baseName || ""));
+        if (!m) return null;
+        const refId = m[1];
+        if (String(refId) === String(effect)) return null;
+        if (refEffectLibs.has(refId)) return refEffectLibs.get(refId);
+        let loaded = null;
+        try {
+          const d = await loadEffectData(refId);
+          loaded = d && d.lib ? d.lib : null;
+        } catch {}
+        refEffectLibs.set(refId, loaded);
+        return loaded;
+      };
+
+      const collectBpItems = (frameObj, lib) => {
+        if (!frameObj || !frameObj.bodyparts || !lib) return;
+        for (const [bpId, bp] of Object.entries(frameObj.bodyparts)) {
+          if (!bp || !Array.isArray(bp.items)) continue;
+          for (const it of bp.items) {
+            if (it && it.id) {
+              fxReplacedTypes.set(it.id, { base: it.base || it.id, bpId, lib });
+            }
+          }
+        }
+      };
+      if (danceData && danceData.lib) collectBpItems(danceRes.frame, danceData.lib);
+      if (fxData && fxData.lib) collectBpItems(fxRes.frame, fxData.lib);
+
+      for (const rep of fxReplacedTypes.values()) {
+        const refLib = await loadRefEffectLib(rep.base);
+        if (refLib) rep.lib = refLib;
+      }
 
       for (const [stype, sel] of Object.entries(parts)) {
         const setMap = setByTypeAndId.get(stype);
@@ -1011,6 +1156,58 @@ window.AvatarRenderer = (() => {
         }
       }
 
+      if (fxData && fxData.anim && Array.isArray(fxData.anim.adds)) {
+        const knownSlots = new Set(GEO_DRAW_ORDER_STD[0]);
+        const alignMap = (fxMod && fxMod.ALIGN_TO_SLOT) || {};
+        const spriteIds = new Set((fxData.anim.sprites || []).map((s) => s.id));
+        const fxReplacedBases = new Set(
+          Array.from(fxReplacedTypes.values()).map((v) => v.base)
+        );
+        const frameBodyparts = (fxRes.frame && fxRes.frame.bodyparts) || {};
+        for (const add of fxData.anim.adds) {
+          const baseKey = add.base || add.id;
+          if (fxReplacedBases.has(baseKey) && !mergedFxFxs[add.id]) {
+            continue;
+          }
+          if (spriteIds.has(baseKey) && !frameBodyparts[add.align]) {
+            continue;
+          }
+          const slotKey = knownSlots.has(add.id)
+            ? add.id
+            : alignMap[add.align] || "mco";
+          const addRefLib = await loadRefEffectLib(baseKey);
+          activeParts.push({
+            setType: add.id,
+            type: add.id,
+            slotKey,
+            fxAddId: add.id,
+            fxBlend: add.blend != null ? add.blend : 1,
+            id: 1,
+            fxLib: addRefLib || fxData.lib,
+            fxBase: baseKey,
+            colorable: false,
+            colorHex: null,
+            index: 100,
+          });
+        }
+      }
+
+      for (const [itemId, rep] of fxReplacedTypes.entries()) {
+        activeParts.push({
+          setType: itemId,
+          type: itemId,
+          slotKey: itemId,
+          fxAddId: null,
+          fxBlend: 1,
+          id: 1,
+          fxLib: rep.lib,
+          fxBase: rep.base,
+          colorable: false,
+          colorHex: null,
+          index: 100,
+        });
+      }
+
       if (!headOnly && action !== "lay" && (carry > 0 || drink > 0)) {
         const isDrink = drink > 0;
         const riId = resolveHanditemSpriteId(isDrink ? drink : carry, isDrink);
@@ -1022,7 +1219,10 @@ window.AvatarRenderer = (() => {
 
       const libIds = new Set();
       for (const ap of activeParts) {
+        if (ap.fxLib) continue;
         if (headOnly && !HEAD_TYPES.has(ap.type)) continue;
+        if (fxHiddenTypes.has(ap.type)) continue;
+        if (fxReplacedTypes.has(ap.type)) continue;
         if (hiddenTypes.has(ap.type) && ap.type !== "hd") continue;
         const lid = getPartLibId(ap.type, ap.id, ap.setType, ap.fallbackLib);
         if (lid) libIds.add(lid);
@@ -1037,39 +1237,157 @@ window.AvatarRenderer = (() => {
         })
       );
 
-      const isLay = action === "lay";
-      const effBaseDir = isLay ? (dir >= 4 && dir <= 6 ? 4 : 2) : dir;
+      const hasFx = Boolean(fxData && fxData.anim);
+      const fxDirOffset =
+        !isLay && !headOnly && hasFx
+          ? fxRes.frame && fxRes.frame.directionOffset != null
+            ? fxRes.frame.directionOffset
+            : fxData.anim.direction || 0
+          : 0;
+      const effBodyDir = ((dir + fxDirOffset) % 8 + 8) % 8;
+      const effHeadDir = ((headDir + fxDirOffset) % 8 + 8) % 8;
+      const effBaseDir = isLay ? (dir >= 4 && dir <= 6 ? 4 : 2) : effBodyDir;
+      let avatarShiftX = 0;
+      let avatarShiftY = 0;
+      if (fxData && fxData.anim && fxMod) {
+        for (const spr of fxData.anim.sprites || []) {
+          if (spr.id !== "avatar") continue;
+          const fxLayer = mergedFxFxs[spr.id];
+          const off = spr.offsets[effBaseDir % 8] || [0, 0, 0];
+          avatarShiftX += off[0] + (fxLayer ? fxLayer.dx || 0 : 0);
+          avatarShiftY += off[1] + (fxLayer ? fxLayer.dy || 0 : 0);
+        }
+      }
       const HABBO_W = 64;
       const FLIP_W = isLay ? 36 : 64;
-      const BASE_W = isLay ? 160 : 96;
-      const BASE_H = 128;
+      const extraTop = hasFx ? Math.max(0, -avatarShiftY + 12) : 0;
+      const extraBottom = hasFx ? Math.max(0, avatarShiftY) : 0;
+      const extraSide = hasFx ? Math.max(0, Math.abs(avatarShiftX)) : 0;
+      const BASE_W = isLay ? 160 : hasFx ? 144 + extraSide * 2 : 96;
+      const BASE_H = hasFx ? 160 + extraTop + extraBottom : 128;
       const padX = isLay ? 64 : (BASE_W - HABBO_W) / 2;
       const originX = padX + HABBO_W / 2;
-      const originY = 112;
+      const originY = hasFx ? 128 + extraTop : 112;
 
       const baseCanvas = createCanvas(BASE_W, BASE_H);
-      const ctx = baseCanvas.getContext("2d");
+      const baseCtx = baseCanvas.getContext("2d");
+      baseCtx.imageSmoothingEnabled = false;
+
+      const useAvatarTint = Boolean(fxData && fxData.anim && fxData.anim.avatar && fxMod);
+      const bodyCanvas = useAvatarTint ? createCanvas(BASE_W, BASE_H) : baseCanvas;
+      const ctx = useAvatarTint ? bodyCanvas.getContext("2d") : baseCtx;
       ctx.imageSmoothingEnabled = false;
 
-      const isSit = action === "sit";
-      const drawOrder = getGeometryDrawOrder(action, effBaseDir);
+      const fxTorsoSit =
+        !isLay &&
+        Boolean(
+          fxRes.frame &&
+            fxRes.frame.bodyparts &&
+            fxRes.frame.bodyparts.torso &&
+            fxRes.frame.bodyparts.torso.apd === "sit"
+        );
+      const drawOrder = getGeometryDrawOrder(fxTorsoSit ? "sit" : action, effBaseDir);
       const byType = new Map();
       for (const ap of activeParts) {
         if (headOnly && !HEAD_TYPES.has(ap.type)) continue;
-        if (hiddenTypes.has(ap.type) && ap.type !== "hd") continue;
-        if (!byType.has(ap.type)) byType.set(ap.type, []);
-        byType.get(ap.type).push(ap);
+        if (!ap.fxLib && fxHiddenTypes.has(ap.type)) continue;
+        if (!ap.fxLib && fxReplacedTypes.has(ap.type)) continue;
+        if (!ap.fxLib && hiddenTypes.has(ap.type) && ap.type !== "hd") continue;
+        const bucket = ap.slotKey || ap.type;
+        if (!byType.has(bucket)) byType.set(bucket, []);
+        byType.get(bucket).push(ap);
       }
       for (const arr of byType.values()) arr.sort((a, b) => a.index - b.index);
 
       const walkBobY = action === "wlk" ? WLK_HEAD_DY[targetFrame % 4] : 0;
       let totalFrames = getAnimationFrameCount(cfg);
+      if (danceRes.frameCount > 1) totalFrames = Math.min(64, lcm(totalFrames, danceRes.frameCount));
+      if (fxRes.frameCount > 1) totalFrames = Math.min(64, lcm(totalFrames, fxRes.frameCount));
+      if (fxSpriteRes.frameCount > 1) totalFrames = Math.min(64, lcm(totalFrames, fxSpriteRes.frameCount));
+
+      const drawFxSprites = async (isFront) => {
+        if (!fxData || !fxData.anim || !fxMod) return;
+        const ordered = [];
+        const sprites = fxData.anim.sprites || [];
+        for (let i = 0; i < sprites.length; i++) {
+          const spr = sprites[i];
+          if (spr.id === "avatar") continue;
+          const fxLayer = mergedFxFxs[spr.id] || null;
+          const off = spr.offsets[effBaseDir % 8] || [0, 0, 0];
+          const fxDz = fxLayer ? fxLayer.dz || 0 : 0;
+          const dz = off[2] + fxDz;
+          if (isFront ? dz <= 0 : dz > 0) continue;
+          ordered.push({ spr, fxLayer, off, dz, idx: i });
+        }
+        ordered.sort((a, b) => a.dz - b.dz || a.idx - b.idx);
+        for (const item of ordered) {
+          const { spr, fxLayer, off } = item;
+          const fxDx = fxLayer ? fxLayer.dx || 0 : 0;
+          const fxDy = fxLayer ? fxLayer.dy || 0 : 0;
+          const fxDd = fxLayer ? fxLayer.dd || 0 : 0;
+          const sDir = spr.directions ? ((effBaseDir + fxDd) % 8 + 8) % 8 : 0;
+          const sFrame = fxLayer ? fxLayer.frame || 0 : 0;
+          const member = spr.member || "";
+          const candidates = [
+            `h_${member}_${sDir}_${sFrame}`,
+            `h_${member}_0_${sFrame}`,
+            `h_${member}_${sDir}_0`,
+            `h_${member}_0_0`,
+            `h_std_${spr.id}_1_${sDir}_${sFrame}`,
+            `h_std_${spr.id}_1_0_${sFrame}`,
+          ];
+          let asset = null;
+          const memberMatch = /_fx(\d+)_/i.exec(member);
+          const sprRefLib = memberMatch && String(memberMatch[1]) !== String(effect)
+            ? await loadRefEffectLib(`fx${memberMatch[1]}_`)
+            : null;
+          const sprLibs = sprRefLib ? [fxData.lib, sprRefLib] : [fxData.lib];
+          for (const sl of sprLibs) {
+            for (const key of candidates) {
+              asset = await resolveAsset(sl, key);
+              if (asset) break;
+            }
+            if (asset) break;
+          }
+          if (!asset) continue;
+          const dx = padX + off[0] + fxDx - asset.ox;
+          const dy = originY + off[1] + fxDy - asset.oy + (isSit && !spr.staticY ? 32 : 0);
+          const compOp = fxMod.spriteCompositeOp(spr.ink);
+          const sprCanvas =
+            compOp === "lighter" && typeof fxMod.getAdditiveCanvas === "function"
+              ? fxMod.getAdditiveCanvas(asset.canvas)
+              : asset.canvas;
+          baseCtx.save();
+          baseCtx.globalCompositeOperation = compOp;
+          if (asset.fliph || asset.flipv) {
+            baseCtx.translate(
+              asset.fliph ? dx + sprCanvas.width : dx,
+              asset.flipv ? dy + sprCanvas.height : dy
+            );
+            baseCtx.scale(asset.fliph ? -1 : 1, asset.flipv ? -1 : 1);
+            baseCtx.drawImage(sprCanvas, 0, 0);
+          } else {
+            baseCtx.drawImage(sprCanvas, dx, dy);
+          }
+          baseCtx.restore();
+        }
+      };
+
+      await drawFxSprites(false);
 
       for (const slotType of drawOrder) {
         const list = byType.get(slotType);
         if (!list || !list.length) continue;
         const isHead = HEAD_TYPES.has(slotType);
-        const effDir = isLay ? effBaseDir : (isHead ? headDir : dir);
+        const bpKey = fxMod ? fxMod.SLOT_TO_BODYPART[slotType] : null;
+        const bpOverride =
+          (bpKey && fxRes.frame && fxRes.frame.bodyparts[bpKey]) ||
+          (bpKey && danceRes.frame && danceRes.frame.bodyparts[bpKey]) ||
+          null;
+        const dirShift = bpOverride ? bpOverride.dd || 0 : 0;
+        const effDir = isLay
+          ? effBaseDir
+          : (((isHead ? effHeadDir : effBodyDir) + dirShift) % 8 + 8) % 8;
         // Kafa yönü 7 olduğunda (arkadan görünüm) yüz ve gözler çizilmez.
         if ((slotType === "fc" || slotType === "ey") && effDir === 7) continue;
 
@@ -1090,13 +1408,17 @@ window.AvatarRenderer = (() => {
           } else if (slotType === "ey") {
             partAction = gesture === "agr" || gesture === "srp" || gesture === "eyb" ? gesture : "std";
           } else {
-            partAction = "std";
+            partAction = bpOverride ? bpOverride.apd : "std";
+            partFrame = bpOverride ? bpOverride.frame : 0;
           }
         } else if (slotType === "ri") {
           partAction = drink > 0 ? "drk" : "crr";
           partFrame = drink > 0 ? targetFrame % 2 : 0;
         } else if (slotType === "li") {
           partAction = "sig";
+        } else if (bpOverride && !wave && !(slotType === "lh" && sign >= 0)) {
+          partAction = bpOverride.apd;
+          partFrame = bpOverride.frame;
         } else if (LEFT_ARM_TYPES.has(slotType)) {
           if (wave && !isLay) { partAction = "wav"; partFrame = targetFrame % 2; }
           else if (sign >= 0 && !isLay) partAction = "sig";
@@ -1117,6 +1439,59 @@ window.AvatarRenderer = (() => {
         const assetPartType = flipBody && FLIP_PART_MAP[slotType] ? FLIP_PART_MAP[slotType] : slotType;
 
         for (const ap of list) {
+          if (ap.fxLib) {
+            const fxLayer = (ap.fxAddId && mergedFxFxs[ap.fxAddId]) || null;
+            const fxAct = fxLayer ? fxLayer.apd : partAction;
+            const fxFr = fxLayer ? fxLayer.frame : partFrame;
+            const fxDd = fxLayer ? fxLayer.dd || 0 : 0;
+            const fxEffDir = ((effDir + fxDd) % 8 + 8) % 8;
+            const fxFlipBody = fxEffDir === 4 || fxEffDir === 5 || fxEffDir === 6;
+            const fxAssetDir = fxFlipBody ? 6 - fxEffDir : fxEffDir;
+            const fxTries = [
+              { key: `h_${fxAct}_${ap.fxBase}_1_${fxEffDir}_${fxFr}`, flip: false },
+              { key: `h_std_${ap.fxBase}_1_${fxEffDir}_${fxFr}`, flip: false },
+              { key: `h_std_${ap.fxBase}_1_${fxEffDir}_0`, flip: false },
+            ];
+            if (fxFlipBody) {
+              fxTries.push(
+                { key: `h_${fxAct}_${ap.fxBase}_1_${fxAssetDir}_${fxFr}`, flip: true },
+                { key: `h_std_${ap.fxBase}_1_${fxAssetDir}_${fxFr}`, flip: true },
+                { key: `h_std_${ap.fxBase}_1_${fxAssetDir}_0`, flip: true }
+              );
+            }
+            fxTries.push({ key: `h_std_${ap.fxBase}_1_0_0`, flip: false });
+            let fxAsset = null;
+            let fxFlip = false;
+            for (const tr of fxTries) {
+              fxAsset = await resolveAsset(ap.fxLib, tr.key);
+              if (fxAsset) {
+                fxFlip = tr.flip;
+                break;
+              }
+            }
+            if (!fxAsset) continue;
+            const bOx = (fxLayer ? fxLayer.dx || 0 : bpOverride ? bpOverride.dx || 0 : 0) + avatarShiftX;
+            const bOy = (fxLayer ? fxLayer.dy || 0 : bpOverride ? bpOverride.dy || 0 : 0) + avatarShiftY;
+            const doFxFlipH = fxFlip !== Boolean(fxAsset.fliph);
+            const doFxFlipV = Boolean(fxAsset.flipv);
+            const fsw = fxAsset.canvas.width;
+            const fsh = fxAsset.canvas.height;
+            const fdx = (doFxFlipH ? padX + FLIP_W - fsw + fxAsset.ox : padX - fxAsset.ox) + bOx;
+            const fdy = originY - fxAsset.oy + bOy;
+            ctx.save();
+            if (ap.fxBlend != null && ap.fxBlend < 1) {
+              ctx.globalAlpha = Math.max(0, Math.min(1, ap.fxBlend));
+            }
+            if (doFxFlipH || doFxFlipV) {
+              ctx.translate(doFxFlipH ? fdx + fsw : fdx, doFxFlipV ? fdy + fsh : fdy);
+              ctx.scale(doFxFlipH ? -1 : 1, doFxFlipV ? -1 : 1);
+              ctx.drawImage(fxAsset.canvas, 0, 0);
+            } else {
+              ctx.drawImage(fxAsset.canvas, fdx, fdy);
+            }
+            ctx.restore();
+            continue;
+          }
           const lid = getPartLibId(ap.type, ap.id, ap.setType, ap.fallbackLib);
           const lib = lid ? loadedLibs.get(lid) : null;
           if (!lib) continue;
@@ -1182,8 +1557,18 @@ window.AvatarRenderer = (() => {
           let useFlip = flipBody;
           if (chosen) {
             const freezeSig = partAction === "sig" && chosen.act === "wav";
-            if (!freezeSig && fc > 1) totalFrames = Math.min(64, lcm(totalFrames, fc));
-            const effFrame = !freezeSig && fc > 1 ? targetFrame % fc : 0;
+            const useBpFixedFrame =
+              Boolean(bpOverride && bpOverride.frameSource !== "counter") &&
+              !wave &&
+              !(slotType === "lh" && sign >= 0) &&
+              !(isHead && (slotType === "fc" || slotType === "ey"));
+            let effFrame = 0;
+            if (useBpFixedFrame) {
+              effFrame = fc > 0 ? ((partFrame % fc) + fc) % fc : 0;
+            } else if (!freezeSig && fc > 1) {
+              totalFrames = Math.min(64, lcm(totalFrames, fc));
+              effFrame = targetFrame % fc;
+            }
             asset =
               (await resolveAsset(lib, `h_${chosen.act}_${chosen.ptype}_${ap.id}_${chosen.d}_${effFrame}`)) ||
               (await resolveAsset(lib, `h_${chosen.act}_${chosen.ptype}_${ap.id}_${chosen.d}_0`));
@@ -1225,10 +1610,11 @@ window.AvatarRenderer = (() => {
           const doFlipH = useFlip !== asset.fliph;
           const doFlipV = Boolean(asset.flipv);
 
-          let extraY = 0;
-          if (action === "wlk" && isHead) extraY += walkBobY;
+          let extraX = (bpOverride ? bpOverride.dx || 0 : 0) + avatarShiftX;
+          let extraY = (bpOverride ? bpOverride.dy || 0 : 0) + avatarShiftY;
+          if (action === "wlk" && isHead && !bpOverride) extraY += walkBobY;
 
-          const dx = doFlipH ? padX + FLIP_W - sw + asset.ox : padX - asset.ox;
+          const dx = (doFlipH ? padX + FLIP_W - sw + asset.ox : padX - asset.ox) + extraX;
           const dy = originY - asset.oy + extraY;
 
           ctx.save();
@@ -1242,6 +1628,12 @@ window.AvatarRenderer = (() => {
           ctx.restore();
         }
       }
+
+      if (useAvatarTint) {
+        const tinted = fxMod.applyAvatarTint(bodyCanvas, fxData.anim.avatar);
+        baseCtx.drawImage(tinted, 0, 0);
+      }
+      await drawFxSprites(true);
 
       if (scale === 1) return { canvas: baseCanvas, originX, originY, totalFrames };
       const scaled = createCanvas(BASE_W * scale, BASE_H * scale);
@@ -2011,6 +2403,7 @@ window.AvatarRenderer = (() => {
       resolveHanditemSpriteId,
       loadAtlasIndex,
       preloadAtlases,
+      getEffectsList,
       getAnimationFrameCount,
       renderFrame,
       renderPartRaw,

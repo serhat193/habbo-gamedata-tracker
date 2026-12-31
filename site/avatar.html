@@ -93,26 +93,6 @@
           </select>
         </div>
         <div class="av-opt-row">
-          <label class="av-opt-label" for="handitemBtn">Eşya</label>
-          <div class="av-inline-pair">
-            <div class="av-hi-picker" id="handitemPicker">
-              <button type="button" id="handitemBtn" class="av-hi-btn" aria-haspopup="listbox" aria-expanded="false">
-                <span class="av-hi-ico" id="handitemBtnIco" aria-hidden="true"></span>
-                <span class="av-hi-label" id="handitemBtnLabel">Yok</span>
-                <svg class="av-hi-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-              </button>
-              <div id="handitemMenu" class="av-hi-menu" hidden>
-                <input id="handitemSearch" class="av-hi-search" type="search" placeholder="Eşya ara…" autocomplete="off">
-                <div id="handitemList" class="av-hi-list" role="listbox" aria-label="Eşya listesi"></div>
-              </div>
-            </div>
-            <div class="av-seg av-seg-sm" id="handModeSeg" role="group" aria-label="Tutuş şekli">
-              <button type="button" data-mode="crr" aria-pressed="true">Tut</button>
-              <button type="button" data-mode="drk" aria-pressed="false">İç</button>
-            </div>
-          </div>
-        </div>
-        <div class="av-opt-row">
           <label class="av-opt-label" for="signSel">Tabela</label>
           <select id="signSel">
             <option value="-1">Yok</option>
@@ -127,6 +107,16 @@
             <option value="15">Gülücük (15)</option>
             <option value="16">Kırmızı kart (16)</option>
             <option value="17">Sarı kart (17)</option>
+          </select>
+        </div>
+        <div class="av-opt-row">
+          <label class="av-opt-label" for="danceSel">Dans</label>
+          <select id="danceSel">
+            <option value="0">Yok</option>
+            <option value="1">Habbo (1)</option>
+            <option value="2">Pogo Mogo (2)</option>
+            <option value="3">Duck Funk (3)</option>
+            <option value="4">The Rollie (4)</option>
           </select>
         </div>
       </div>
@@ -159,7 +149,11 @@
     <div class="av-wardrobe-tools">
       <div class="search-box">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input id="search" type="search" placeholder="Parça ID ara" aria-label="Parça ID ara">
+        <input id="search" type="search" placeholder="Parça ID veya ad ara" aria-label="Parça ID veya ad ara">
+      </div>
+      <div class="av-seg av-seg-sm" id="handModeSeg" role="group" aria-label="Tutuş şekli" hidden>
+        <button type="button" data-mode="crr" aria-pressed="true">Tut</button>
+        <button type="button" data-mode="drk" aria-pressed="false">İç</button>
       </div>
       <div class="av-seg" id="genderSeg" role="group" aria-label="Cinsiyet">
         <button type="button" data-g="all" aria-pressed="true">Tümü</button>

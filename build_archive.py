@@ -5,7 +5,7 @@ from hashlib import sha256
 
 columns = ("id classname name category furniline environment revision xdim ydim height "
            "defaultdir specialtype customparams offerid bcofferid rentofferid "
-           "statecount maxstate states dircount dirs layercount maxframes tags swfkb").split()
+           "statecount maxstate states dircount dirs layercount maxframes tags swfkb logic vis").split()
 flags = ("rare cansiton canlayon canstandon canputstuffon tradeable recyclable "
          "canrelink buyout bc rentbuyout excludeddynamic hastransition animated idleanimated "
          "hasshadow hasglow hasalpha hascolor").split()
@@ -29,6 +29,7 @@ def _state_fields(item, swf_states):
         "hastransition": None, "animated": None, "idleanimated": None,
         "dircount": None, "dirs": None, "layercount": None,
         "maxframes": None, "tags": None, "swfkb": None,
+        "logic": None, "vis": None,
         "hasshadow": None, "hasglow": None, "hasalpha": None, "hascolor": None,
     }
     if not swf_states:
@@ -72,6 +73,10 @@ def _state_fields(item, swf_states):
             "hasalpha": bool(vb & VIS_ALPHA),
             "hascolor": bool(vb & VIS_COLOR),
         })
+    if len(entry) >= 11:
+        logic_val, vis_val = entry[9], entry[10]
+        out["logic"] = str(logic_val).strip() if logic_val else None
+        out["vis"] = str(vis_val).strip() if vis_val else None
     return out
 
 def compact(items, swf_states=None):

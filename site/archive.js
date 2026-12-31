@@ -10,11 +10,11 @@ const fields={
 'Boyut ve görünüm':{size:'Boyut',xdim:'En',ydim:'Boy',area:'Alan',height:'Yükseklik',defaultdir:'Varsayılan yön',dircount:'Yön sayısı',dirs:'Yön ID',colors:'Parça renk sayısı'},
 'Durumlar ve animasyon':{statecount:'Durum sayısı',maxstate:'En yüksek state ID',states:'State ID',hastransition:'Geçiş animasyonu',animated:'Animasyonlu',idleanimated:'Sabit animasyonlu',maxframes:'Maks. kare sayısı'},
 'Katmanlar ve efektler':{layercount:'Katman sayısı',tags:'Katman etiketi',hasshadow:'Gölge katmanı',hasglow:'Işık katmanı',hasalpha:'Yarı saydam katman',hascolor:'Renklendirilebilir katman'},
-'Teknik bilgiler':{kind:'Parametre biçimi',parts:'Parametre sayısı',customparams:'Parametre içeriği',crafting:'Üretim masası',swfkb:'SWF boyutu (KB)',excludeddynamic:'Dinamik dışı'}}
+'Teknik bilgiler':{logic:'Mantık',kind:'Parametre biçimi',parts:'Parametre sayısı',customparams:'Parametre içeriği',crafting:'Üretim masası',swfkb:'SWF boyutu (KB)',excludeddynamic:'Dinamik dışı'}}
 const names=Object.assign({name:'Ad',classname:'Mobi kodu'},...Object.values(fields))
 const multiFacets=['states','dirs','tags']
 const multiList=(r,k)=>k==='states'?r.stateList:k==='dirs'?r.dirList:r.tagList
-const facets=['type','category','furniline','environment','specialtype','size','dirs','states','tags','kind'],bools='rare cansiton canlayon canstandon canputstuffon tradeable recyclable canrelink buyout bc rentbuyout crafting excludeddynamic hastransition animated idleanimated hasshadow hasglow hasalpha hascolor'.split(' ')
+const facets=['type','category','furniline','environment','specialtype','size','dirs','states','tags','logic','kind'],bools='rare cansiton canlayon canstandon canputstuffon tradeable recyclable canrelink buyout bc rentbuyout crafting excludeddynamic hastransition animated idleanimated hasshadow hasglow hasalpha hascolor'.split(' ')
 const sortKeys=Object.keys(names).filter(k=>![...facets,...bools,'customparams'].includes(k))
 const words={...categories,dimmer:'Işık ayarı',extras:'Ekstralar',fortuna:'Fortuna',roller:'Silindir',wired_add_on:'Düzenek eklentisi',room:'Yer mobisi',wall:'Duvar mobisi','∅':'Tanımsız'}
 const ops={all:'Tümü',eq:'Eşit',ne:'Eşit değil',gt:'Büyük',ge:'Büyük eşit',lt:'Küçük',le:'Küçük eşit',range:'Arasında',has:'Değeri var',empty:'Değeri yok'}
@@ -103,17 +103,25 @@ function build(){
   let l=el(box,'label'),a=el(l,'input');a.type='checkbox'
   const initSt=f[k]?.includes(x)?'in':f[k]?.includes('!'+x)?'ex':''
   a.dataset.state=initSt;a.checked=initSt==='in';a.indeterminate=initSt==='ex'
-  l.title='1 tık: Dahil (✓) · 2 tık: Hariç (✕) · 3 tık: Boş'
+  l.title='Sol tık: Dahil (✓) · Sağ tık: Hariç (✕)'
   el(l,'span',label(k,x));let num=el(l,'small')
   refs[k].items.push({x,a,num,l})
-  a.onclick=()=>{
-   const cur=a.dataset.state||''
-   const next=cur===''?'in':cur==='in'?'ex':''
+  const setFacetState=next=>{
    a.dataset.state=next;a.checked=next==='in';a.indeterminate=next==='ex'
    const base=(f[k]||[]).filter(y=>y!==x&&y!=='!'+x)
    if(next==='in')base.push(x)
    else if(next==='ex')base.push('!'+x)
    change(k,base)
+  }
+  a.onclick=()=>{
+   const cur=a.dataset.state||''
+   setFacetState(cur==='in'?'':'in')
+  }
+  l.oncontextmenu=e=>{
+   e.preventDefault()
+   const cur=a.dataset.state||''
+   if(a.disabled&&cur!=='ex')return
+   setFacetState(cur==='ex'?'':'ex')
   }
  }
  input.oninput=()=>{for(let {x,l} of refs[k].items)l.hidden=!norm(label(k,x)+' '+x).includes(norm(input.value))}
@@ -595,7 +603,7 @@ async function load(){
  const earlyIdx=window.__earlyIndex;window.__earlyIndex=null
  const index=(earlyIdx?await earlyIdx:null)||await get('index.json',signal,'no-cache')
  version=index[h].furnidata.hash
- const archVer='8-'+(index[h].furnidata.archiveHash||version)
+ const archVer='9-'+(index[h].furnidata.archiveHash||version)
  try{localStorage.setItem('archVer_'+h,archVer)}catch{}
  const earlyArc=window.__earlyArchive;window.__earlyArchive=null
  const data=(earlyArc&&earlyArc.h===h&&earlyArc.v===archVer?await earlyArc.p:null)||await get('archive/'+h+'.json?v='+archVer,signal)

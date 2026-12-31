@@ -50,7 +50,7 @@ MAX_INFLATED_BYTES = 64 * 1024 * 1024
 MAX_BINARY_BYTES = 8 * 1024 * 1024
 REQUEST_TIMEOUT = 15
 CHECKPOINT_EVERY = 500
-ENTRY_LEN = 9
+ENTRY_LEN = 11
 VIS_SHADOW = 1
 VIS_GLOW = 2
 VIS_ALPHA = 4
@@ -179,11 +179,18 @@ def parse_swf_states(raw_bytes: bytes) -> list | None:
     asset_dirs: dict[int, set[int]] = {}
     shadow_sizes: set[int] = set()
     asset_sizes: set[int] = set()
+    logic_type = ""
+    vis_type = ""
 
     for doc in xml_docs:
         for elem in doc.iter():
             tag = _local_name(elem.tag)
-            if tag == "visualization":
+            if tag == "object":
+                if not logic_type and elem.attrib.get("logic"):
+                    logic_type = elem.attrib.get("logic", "").strip()
+                if not vis_type and elem.attrib.get("visualization"):
+                    vis_type = elem.attrib.get("visualization", "").strip()
+            elif tag == "visualization":
                 size = _parse_int(elem.attrib.get("size"))
                 if size is not None and size > 1:
                     vis_elements.append((size, elem))
@@ -315,6 +322,8 @@ def parse_swf_states(raw_bytes: bytes) -> list | None:
         max_frames,
         sorted(tags),
         swf_kb,
+        logic_type,
+        vis_type,
     ]
 
 

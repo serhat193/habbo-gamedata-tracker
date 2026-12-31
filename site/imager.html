@@ -53,7 +53,20 @@ body{background:var(--bg);color:var(--text)}
 .ep-digit{flex:1;min-width:0;height:28px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:600 13px/1 Consolas,"Cascadia Mono",monospace;text-align:center;cursor:pointer;padding:0 2px}
 .ep-digit:hover,.ep-digit:focus-visible{border-color:var(--accent);outline:none}
 .ep-colon{font:700 14px/1 Consolas,"Cascadia Mono",monospace;color:var(--soft);user-select:none;padding:0 1px}
-.ep-main-tabs{width:100%;display:grid;grid-template-columns:1fr 1fr}
+.ep-main-tabs{width:100%;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+.ep-step-row{display:grid;grid-template-columns:28px minmax(0,1fr) 28px;align-items:center;gap:6px}
+.ep-step-btn{appearance:none;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);height:28px;min-height:0;padding:0;font:700 15px/1 "Segoe UI",sans-serif;cursor:pointer;display:grid;place-items:center}
+.ep-step-btn:hover:not(:disabled){background:var(--track);color:var(--accent);border-color:var(--accent)}
+.ep-step-btn:disabled{opacity:.4;cursor:default}
+.ep-frame-count{font:600 11.5px/1 Consolas,"Cascadia Mono",monospace;color:var(--text);text-align:center;user-select:none}
+.ep-speed-tabs{width:100%;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+.ep-info{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 8px;margin:0;font:11px/1.3 "Segoe UI",sans-serif}
+.ep-info dt{color:var(--soft);white-space:nowrap}
+.ep-info dd{margin:0;color:var(--text);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Consolas,"Cascadia Mono",monospace;font-size:10.5px}
+.ep-layer-meta{display:flex;flex-direction:column;gap:3px}
+.ep-lm-row{display:flex;align-items:center;gap:6px;font:11px/1.25 Consolas,"Cascadia Mono",monospace;min-width:0}
+.ep-lm-letter{flex:none;width:18px;height:18px;border-radius:4px;background:var(--track);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:10.5px}
+.ep-lm-desc{flex:1;min-width:0;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ep-pane{display:flex;flex-direction:column;gap:9px}
 .ep-pane[hidden]{display:none!important}
 .ep-layers{display:flex;flex-direction:column;gap:2px}
@@ -205,7 +218,7 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
 <div id="clothPreview" class="cloth-preview" hidden><canvas width="112" height="112"></canvas></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
-<script src="swf-viewer.js?v=38"></script>
+<script src="swf-viewer.js?v=39"></script>
 <script src="clothing-thumb.js?v=1"></script>
 <script src="avatar-renderer.js?v=1"></script>
 <script src="imager.js?v=swf24"></script>

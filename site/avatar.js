@@ -21,6 +21,11 @@
     { key: "mc", label: "Çeşitli" },
   ];
 
+  const EXTRA_TABS = [
+    { key: "hi", label: "Eşya (El eşyası)" },
+    { key: "fx", label: "Efektler (FX)" },
+  ];
+
   const CAT_ICONS = {
     hd: "<svg aria-hidden=\"true\" class=\"lucide lucide-user\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke- stroke-linecap=\"round\" stroke-linejoin=\"round\" > <path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\" /> <circle cx=\"12\" cy=\"7\" r=\"4\" /> </svg>",
     hr: "<svg aria-hidden=\"true\" class=\"lucide lucide-scissors\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke- stroke-linecap=\"round\" stroke-linejoin=\"round\" > <circle cx=\"6\" cy=\"6\" r=\"3\" /> <path d=\"M8.12 8.12 12 12\" /> <path d=\"M20 4 8.12 15.88\" /> <circle cx=\"6\" cy=\"18\" r=\"3\" /> <path d=\"M14.8 14.8 20 20\" /> </svg>",
@@ -37,6 +42,8 @@
     wa: "<svg aria-hidden=\"true\" class=\"ico-ph\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M248,160H192V96h56a8,8,0,0,0,0-16H189.83A16,16,0,0,0,176,72H112a16,16,0,0,0-13.83,8H64a8,8,0,0,0-16,0H8A8,8,0,0,0,8,96H48v64H8a8,8,0,0,0,0,16H48a8,8,0,0,0,16,0H98.17A16,16,0,0,0,112,184h64a16,16,0,0,0,13.83-8H248a8,8,0,0,0,0-16ZM64,96H96v64H64Zm48,72V88h64v32H144a8,8,0,0,0,0,16h32v31.8c0,.07,0,.13,0,.2Z\"/></svg>",
     pt: "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke- stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"icon icon-tabler icons-tabler-outline icon-tabler-paw\" > <path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\"/> <path d=\"M14.7 13.5c-1.1 -2 -1.441 -2.5 -2.7 -2.5c-1.259 0 -1.736 .755 -2.836 2.747c-.942 1.703 -2.846 1.845 -3.321 3.291c-.097 .265 -.145 .677 -.143 .962c0 1.176 .787 2 1.8 2c1.259 0 3 -1 4.5 -1s3.241 1 4.5 1c1.013 0 1.8 -.823 1.8 -2c0 -.285 -.049 -.697 -.146 -.962c-.475 -1.451 -2.512 -1.835 -3.454 -3.538z\" /> <path d=\"M20.188 8.082a1.039 1.039 0 0 0 -.406 -.082h-.015c-.735 .012 -1.56 .75 -1.993 1.866c-.519 1.335 -.28 2.7 .538 3.052c.129 .055 .267 .082 .406 .082c.739 0 1.575 -.742 2.011 -1.866c.516 -1.335 .273 -2.7 -.54 -3.052z\" /> <path d=\"M9.474 9c.055 0 .109 0 .163 -.011c.944 -.128 1.533 -1.346 1.32 -2.722c-.203 -1.297 -1.047 -2.267 -1.932 -2.267c-.055 0 -.109 0 -.163 .011c-.944 .128 -1.533 1.346 -1.32 2.722c.204 1.293 1.048 2.267 1.933 2.267z\" /> <path d=\"M16.456 6.733c.214 -1.376 -.375 -2.594 -1.32 -2.722a1.164 1.164 0 0 0 -.162 -.011c-.885 0 -1.728 .97 -1.93 2.267c-.214 1.376 .375 2.594 1.32 2.722c.054 .007 .108 .011 .162 .011c.885 0 1.73 -.974 1.93 -2.267z\" /> <path d=\"M5.69 12.918c.816 -.352 1.054 -1.719 .536 -3.052c-.436 -1.124 -1.271 -1.866 -2.009 -1.866c-.14 0 -.277 .027 -.407 .082c-.816 .352 -1.054 1.719 -.536 3.052c.436 1.124 1.271 1.866 2.009 1.866c.14 0 .277 -.027 .407 -.082z\" /> </svg>",
     mc: "<svg aria-hidden=\"true\" class=\"ico-ph\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" fill=\"currentColor\"><path d=\"M128,96a32,32,0,1,0,32,32A32,32,0,0,0,128,96Zm0,48a16,16,0,1,1,16-16A16,16,0,0,1,128,144ZM48,96a32,32,0,1,0,32,32A32,32,0,0,0,48,96Zm0,48a16,16,0,1,1,16-16A16,16,0,0,1,48,144ZM208,96a32,32,0,1,0,32,32A32,32,0,0,0,208,96Zm0,48a16,16,0,1,1,16-16A16,16,0,0,1,208,144Z\"/></svg>",
+    hi: "<svg aria-hidden=\"true\" class=\"ico-line\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"m6 8 1.75 12.28a2 2 0 0 0 2 1.72h4.54a2 2 0 0 0 2-1.72L18 8\"/><path d=\"M5 8h14\"/><path d=\"M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0\"/><path d=\"m12 8 1-6h2\"/></svg>",
+    fx: "<svg aria-hidden=\"true\" class=\"ico-line\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z\"/><path d=\"M20 3v4\"/><path d=\"M22 5h-4\"/></svg>",
   };
 
   const HOTEL_DOMAINS = {
@@ -63,6 +70,10 @@
     handitem: 0,
     handMode: "crr",
     sign: -1,
+    dance: 0,
+    effect: 0,
+    effectsList: null,
+    effectsLoading: false,
     scale: 2,
     playing: true,
     frame: 0,
@@ -107,6 +118,8 @@
       carry: state.handMode === "crr" ? state.handitem : 0,
       drink: state.handMode === "drk" ? state.handitem : 0,
       sign: state.sign,
+      dance: state.dance,
+      effect: state.effect,
       headOnly: state.headOnly,
       scale: state.scale,
       ...overrides,
@@ -153,7 +166,7 @@
   let frameCacheKey = "";
 
   function getRenderConfigKey(cfg) {
-    return `${cfg.figure}|${cfg.dir}|${cfg.headDir}|${cfg.action}|${cfg.gesture}|${cfg.wave ? 1 : 0}|${cfg.carry}|${cfg.drink}|${cfg.sign}|${cfg.headOnly ? 1 : 0}|${cfg.scale}`;
+    return `${cfg.figure}|${cfg.dir}|${cfg.headDir}|${cfg.action}|${cfg.gesture}|${cfg.wave ? 1 : 0}|${cfg.carry}|${cfg.drink}|${cfg.sign}|${cfg.dance || 0}|${cfg.effect || 0}|${cfg.headOnly ? 1 : 0}|${cfg.scale}`;
   }
 
   function blitAvatarCanvas(canvas) {
@@ -226,11 +239,45 @@
   /* ------------------------------------------------------------------------
    * Gardırop UI (Kategoriler, Izgara, Palet)
    * ------------------------------------------------------------------------ */
+  function syncExtraTabIndicators() {
+    const bar = $("catBar");
+    if (!bar) return;
+    const hiBtn = bar.querySelector('.av-cat-btn[data-cat="hi"]');
+    const fxBtn = bar.querySelector('.av-cat-btn[data-cat="fx"]');
+    if (hiBtn) hiBtn.classList.toggle("has-active", Number(state.handitem) > 0);
+    if (fxBtn) fxBtn.classList.toggle("has-active", Number(state.effect) > 0);
+  }
+
+  function syncWardrobeToolbar() {
+    const isHi = state.activeCat === "hi";
+    const isFx = state.activeCat === "fx";
+    const isClothing = !isHi && !isFx;
+    const handSeg = $("handModeSeg");
+    const genderSeg = $("genderSeg");
+    const tagPicker = $("tagFilterPicker");
+    const colorSel = $("colorFilterSel");
+    const sortSel = $("sortSel");
+    const palCard = $("paletteCard");
+    const searchEl = $("search");
+    if (handSeg) handSeg.hidden = !isHi;
+    if (genderSeg) genderSeg.hidden = !isClothing;
+    if (tagPicker) tagPicker.hidden = !isClothing;
+    if (colorSel) colorSel.hidden = !isClothing;
+    if (sortSel) sortSel.hidden = !isClothing;
+    if (palCard) palCard.hidden = !isClothing;
+    if (searchEl) {
+      const ph = isHi ? "Eşya ID veya ad ara" : isFx ? "Efekt ID veya ad ara" : "Parça ID veya ad ara";
+      searchEl.placeholder = ph;
+      searchEl.setAttribute("aria-label", ph);
+    }
+    syncExtraTabIndicators();
+  }
+
   function buildCategories() {
     const bar = $("catBar");
     if (!bar) return;
     bar.replaceChildren();
-    for (const cat of CATEGORIES) {
+    const makeTabBtn = (cat) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "av-cat-btn";
@@ -243,13 +290,20 @@
       b.addEventListener("click", () => {
         if (state.activeCat === cat.key) return;
         state.activeCat = cat.key;
+        state.search = "";
+        const searchEl = $("search");
+        if (searchEl) searchEl.value = "";
         for (const el of bar.querySelectorAll(".av-cat-btn")) {
           el.setAttribute("aria-selected", String(el.dataset.cat === state.activeCat));
         }
+        syncWardrobeToolbar();
         renderPalette();
         renderPartGrid();
       });
-      bar.append(b);
+      return b;
+    };
+    for (const cat of CATEGORIES) {
+      bar.append(makeTabBtn(cat));
       if (cat.groupEnd) {
         const sep = document.createElement("span");
         sep.className = "av-cat-sep";
@@ -257,6 +311,13 @@
         bar.append(sep);
       }
     }
+    const rightGroup = document.createElement("div");
+    rightGroup.className = "av-cat-right";
+    for (const tab of EXTRA_TABS) {
+      rightGroup.append(makeTabBtn(tab));
+    }
+    bar.append(rightGroup);
+    syncWardrobeToolbar();
   }
 
   function getSelectedSet(catKey) {
@@ -410,6 +471,10 @@
     if (!card || !panels || !state.data) return;
 
     const catKey = state.activeCat;
+    if (catKey === "hi" || catKey === "fx") {
+      card.hidden = true;
+      return;
+    }
     const setObj = getSelectedSet(catKey);
     const hasColor1 = Boolean(setObj && Number(setObj.col) === 1);
     const hasColor2 = Boolean(hasColor1 && setHasTwoColors(setObj));
@@ -442,12 +507,31 @@
     if (grid) {
       const prev = grid.querySelector('[aria-pressed="true"]');
       if (prev) prev.setAttribute("aria-pressed", "false");
+      if (state.activeCat === "hi") {
+        const curHi = Number(state.handitem) || 0;
+        const next = curHi === 0
+          ? grid.querySelector(".av-tile-none")
+          : grid.querySelector(`.av-tile[data-hi-id="${curHi}"]`);
+        if (next) next.setAttribute("aria-pressed", "true");
+        syncExtraTabIndicators();
+        return;
+      }
+      if (state.activeCat === "fx") {
+        const curFx = Number(state.effect) || 0;
+        const next = curFx === 0
+          ? grid.querySelector(".av-tile-none")
+          : grid.querySelector(`.av-tile[data-fx-id="${curFx}"]`);
+        if (next) next.setAttribute("aria-pressed", "true");
+        syncExtraTabIndicators();
+        return;
+      }
       const curId = state.figure[state.activeCat]?.id ?? null;
       const next = curId === null
         ? grid.querySelector(".av-tile-none")
         : grid.querySelector(`.av-tile[data-id="${curId}"]`);
       if (next) next.setAttribute("aria-pressed", "true");
     }
+    syncExtraTabIndicators();
     renderPalette();
     const [hex1, hex2] = getActiveColorHexes(state.activeCat);
     if (state.thumbLoader) {
@@ -518,6 +602,14 @@
     grid.setAttribute("aria-busy", "false");
 
     const catKey = state.activeCat;
+    if (catKey === "hi") {
+      renderHanditemGrid();
+      return;
+    }
+    if (catKey === "fx") {
+      renderEffectGrid();
+      return;
+    }
     const catMeta = CATEGORIES.find((c) => c.key === catKey);
     const allSets = state.data.settypes?.[catKey]?.sets || [];
     const q = state.search.trim().toLowerCase();
@@ -623,6 +715,7 @@
   }
 
   let handitemAtlasMeta = null;
+  let effectAtlasMeta = null;
   let handitemEntries = [];
 
   function applyHanditemIcon(el, rawId) {
@@ -751,13 +844,180 @@
           cols,
           rows,
           slotById,
+          bigSet: new Set(Array.isArray(idx.hi.big) ? idx.hi.big.map(Number) : []),
+        };
+      }
+      if (idx && idx.fx && Array.isArray(idx.fx.ids)) {
+        const cell = Number(idx.fx.cell) || 56;
+        const cols = Number(idx.fx.cols) || 16;
+        const rows = Math.max(1, Math.ceil(idx.fx.ids.length / cols));
+        const slotById = new Map();
+        idx.fx.ids.forEach((rid, i) => slotById.set(Number(rid), i));
+        effectAtlasMeta = {
+          url: `avatar/thumbs/effects.webp?v=${encodeURIComponent(idx.v || "1")}`,
+          cell,
+          cols,
+          rows,
+          slotById,
         };
       }
     } catch {
       handitemAtlasMeta = null;
+      effectAtlasMeta = null;
     }
     updateHanditemButton();
     renderHanditemList($("handitemSearch")?.value || "");
+    if (state.activeCat === "hi") renderHanditemGrid();
+    if (state.activeCat === "fx") renderEffectGrid();
+  }
+
+  function renderHanditemGrid() {
+    const grid = $("partGrid");
+    const countEl = $("partCount");
+    if (!grid) return;
+    grid.setAttribute("aria-busy", "false");
+    const q = state.search.trim().toLowerCase();
+    const curId = Number(state.handitem) || 0;
+    const frag = document.createDocumentFragment();
+
+    const noneBtn = document.createElement("button");
+    noneBtn.type = "button";
+    noneBtn.className = "av-tile av-tile-none";
+    noneBtn.title = "Eşyayı kaldır";
+    noneBtn.setAttribute("aria-label", "Eşyayı kaldır");
+    noneBtn.setAttribute("aria-pressed", String(curId === 0));
+    noneBtn.textContent = "×";
+    frag.append(noneBtn);
+
+    let shown = 0;
+    for (const [idStr, name] of handitemEntries) {
+      const id = Number(idStr);
+      const label = `${id} — ${name}`;
+      if (q && !label.toLowerCase().includes(q) && idStr !== q) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "av-tile";
+      btn.dataset.hiId = String(id);
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("aria-pressed", String(curId === id));
+      const ico = document.createElement("span");
+      ico.className = "av-tile-hi-ico";
+      ico.setAttribute("aria-hidden", "true");
+      if (handitemAtlasMeta && state.engine) {
+        const riId = state.engine.resolveHanditemSpriteId(id, false);
+        const slot = handitemAtlasMeta.slotById.get(riId);
+        if (slot !== undefined) {
+          const { url, cell, cols, rows } = handitemAtlasMeta;
+          const col = slot % cols;
+          const row = Math.floor(slot / cols);
+          ico.style.backgroundImage = `url("${url}")`;
+          ico.style.backgroundSize = `${cols * cell}px ${rows * cell}px`;
+          ico.style.backgroundPosition = `-${col * cell}px -${row * cell}px`;
+          if (handitemAtlasMeta.bigSet && handitemAtlasMeta.bigSet.has(riId)) {
+            ico.classList.add("is-big");
+          }
+        }
+      }
+      const idTag = document.createElement("span");
+      idTag.className = "av-tile-id";
+      idTag.textContent = idStr;
+      btn.append(idTag, ico);
+      frag.append(btn);
+      shown++;
+    }
+    if (!shown && q) {
+      const empty = document.createElement("div");
+      empty.className = "av-empty";
+      empty.textContent = "Eşya bulunamadı";
+      frag.append(empty);
+    }
+    if (countEl) countEl.textContent = `${shown} eşya`;
+    grid.replaceChildren(frag);
+  }
+
+  async function renderEffectGrid() {
+    const grid = $("partGrid");
+    const countEl = $("partCount");
+    if (!grid) return;
+    if (!state.effectsList && !state.effectsLoading && state.engine) {
+      state.effectsLoading = true;
+      grid.setAttribute("aria-busy", "true");
+      grid.innerHTML = '<div class="av-empty">Efektler yükleniyor…</div>';
+      try {
+        const res = await state.engine.getEffectsList();
+        state.effectsList = res.effects || [];
+      } catch {
+        state.effectsList = [];
+      } finally {
+        state.effectsLoading = false;
+      }
+      if (state.activeCat !== "fx") return;
+    }
+    if (state.effectsLoading) return;
+    grid.setAttribute("aria-busy", "false");
+    const q = state.search.trim().toLowerCase();
+    const curFx = Number(state.effect) || 0;
+    const frag = document.createDocumentFragment();
+
+    const noneBtn = document.createElement("button");
+    noneBtn.type = "button";
+    noneBtn.className = "av-tile av-tile-none";
+    noneBtn.title = "Efekti kaldır";
+    noneBtn.setAttribute("aria-label", "Efekti kaldır");
+    noneBtn.setAttribute("aria-pressed", String(curFx === 0));
+    noneBtn.textContent = "×";
+    frag.append(noneBtn);
+
+    const items = state.effectsList || [];
+    let shown = 0;
+    for (const fx of items) {
+      const idNum = Number(fx.id);
+      const label = `#${fx.id} · ${fx.lib}`;
+      if (q && !label.toLowerCase().includes(q) && String(fx.id) !== q) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.fxId = String(idNum);
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("aria-pressed", String(curFx === idNum));
+      const slot = effectAtlasMeta ? effectAtlasMeta.slotById.get(idNum) : undefined;
+      if (slot !== undefined) {
+        btn.className = "av-tile";
+        const { url, cell, cols, rows } = effectAtlasMeta;
+        const col = slot % cols;
+        const row = Math.floor(slot / cols);
+        const ico = document.createElement("span");
+        ico.className = "av-tile-fx-ico";
+        ico.setAttribute("aria-hidden", "true");
+        ico.style.backgroundImage = `url("${url}")`;
+        ico.style.backgroundSize = `${cols * cell}px ${rows * cell}px`;
+        ico.style.backgroundPosition = `-${col * cell}px -${row * cell}px`;
+        const idTag = document.createElement("span");
+        idTag.className = "av-tile-id";
+        idTag.textContent = `#${fx.id}`;
+        btn.append(idTag, ico);
+      } else {
+        btn.className = "av-tile av-tile-fx";
+        const idEl = document.createElement("span");
+        idEl.className = "av-tile-fx-id";
+        idEl.textContent = `#${fx.id}`;
+        const nameEl = document.createElement("span");
+        nameEl.className = "av-tile-fx-name";
+        nameEl.textContent = fx.lib;
+        btn.append(idEl, nameEl);
+      }
+      frag.append(btn);
+      shown++;
+    }
+    if (!shown && q) {
+      const empty = document.createElement("div");
+      empty.className = "av-empty";
+      empty.textContent = "Efekt bulunamadı";
+      frag.append(empty);
+    }
+    if (countEl) countEl.textContent = `${shown} efekt`;
+    grid.replaceChildren(frag);
   }
 
   /* ------------------------------------------------------------------------
@@ -995,6 +1255,18 @@
       if (Number.isInteger(sig) && sig >= 0 && sig <= 17) state.sign = sig;
     }
 
+    const dncRaw = q.get("dnc");
+    if (dncRaw !== null && dncRaw !== "") {
+      const dnc = Number(dncRaw);
+      if (Number.isInteger(dnc) && dnc >= 1 && dnc <= 4) state.dance = dnc;
+    }
+
+    const fxRaw = q.get("fx");
+    if (fxRaw !== null && fxRaw !== "") {
+      const fx = Number(fxRaw);
+      if (Number.isInteger(fx) && fx > 0) state.effect = fx;
+    }
+
     const scRaw = q.get("s");
     if (scRaw !== null && scRaw !== "") {
       const sc = Number(scRaw);
@@ -1037,6 +1309,121 @@
 
     const signSel = $("signSel");
     if (signSel) signSel.value = String(state.sign);
+
+    const danceSel = $("danceSel");
+    if (danceSel) {
+      if (state.action === "sit" || state.action === "lay") {
+        danceSel.value = "0";
+        danceSel.disabled = true;
+        danceSel.title = "Otururken veya yatarken dans kullanılamaz";
+      } else {
+        danceSel.value = String(state.dance);
+        danceSel.disabled = false;
+        danceSel.title = "";
+      }
+    }
+
+    updateEffectButton();
+    syncExtraTabIndicators();
+  }
+
+  function updateEffectButton() {
+    const btn = $("effectBtn");
+    const lbl = $("effectBtnLabel");
+    if (btn) {
+      btn.disabled = state.action === "lay";
+      btn.title = state.action === "lay" ? "Yatarken efekt kullanılamaz" : "";
+    }
+    if (!lbl) return;
+    if (!state.effect) {
+      lbl.textContent = "Yok";
+      return;
+    }
+    const found = state.effectsList?.find((e) => Number(e.id) === Number(state.effect));
+    lbl.textContent = found ? `#${found.id} · ${found.lib}` : `Efekt #${state.effect}`;
+  }
+
+  function renderEffectList(query = "") {
+    const list = $("effectList");
+    if (!list) return;
+    list.replaceChildren();
+    const addOpt = (id, text) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "av-hi-opt";
+      btn.setAttribute("role", "option");
+      btn.setAttribute("aria-selected", String(Number(id) === Number(state.effect)));
+      const label = document.createElement("span");
+      label.className = "av-hi-opt-label";
+      label.textContent = text;
+      btn.append(label);
+      btn.addEventListener("click", () => {
+        state.effect = Number(id) || 0;
+        if (state.effect > 0 && state.action === "lay") state.action = "std";
+        updateEffectButton();
+        closeEffectMenu();
+        syncControlsFromState();
+        refreshAll();
+      });
+      list.append(btn);
+    };
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) addOpt(0, "Yok");
+    if (state.effectsLoading) {
+      const msg = document.createElement("div");
+      msg.className = "av-empty";
+      msg.style.padding = "12px";
+      msg.textContent = "Efektler yükleniyor…";
+      list.append(msg);
+      return;
+    }
+    const items = state.effectsList || [];
+    let shown = 0;
+    for (const fx of items) {
+      const text = `#${fx.id} · ${fx.lib}`;
+      if (q && !text.toLowerCase().includes(q) && String(fx.id) !== q) continue;
+      addOpt(fx.id, text);
+      shown++;
+    }
+    if (!shown && q) {
+      const msg = document.createElement("div");
+      msg.className = "av-empty";
+      msg.style.padding = "12px";
+      msg.textContent = "Efekt bulunamadı";
+      list.append(msg);
+    }
+  }
+
+  async function openEffectMenu() {
+    const menu = $("effectMenu");
+    const btn = $("effectBtn");
+    const search = $("effectSearch");
+    if (!menu || !btn) return;
+    closeHanditemMenu();
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    if (!state.effectsList && !state.effectsLoading && state.engine) {
+      state.effectsLoading = true;
+      renderEffectList(search?.value || "");
+      try {
+        const res = await state.engine.getEffectsList();
+        state.effectsList = res.effects || [];
+      } catch {
+        state.effectsList = [];
+      } finally {
+        state.effectsLoading = false;
+        updateEffectButton();
+      }
+    }
+    renderEffectList(search?.value || "");
+    search?.focus();
+  }
+
+  function closeEffectMenu() {
+    const menu = $("effectMenu");
+    const btn = $("effectBtn");
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
   }
 
   function syncUrlFromState() {
@@ -1062,6 +1449,8 @@
     setOrDel("hi", state.handitem > 0 ? state.handitem : 0, 0);
     setOrDel("hm", state.handitem > 0 && state.handMode === "drk" ? "drk" : "", "");
     setOrDel("sig", state.sign >= 0 ? state.sign : -1, -1);
+    setOrDel("dnc", state.dance >= 1 && state.dance <= 4 ? state.dance : 0, 0);
+    setOrDel("fx", state.effect > 0 ? state.effect : 0, 0);
     setOrDel("s", state.scale, 2);
 
     const next = url.pathname + (q.toString() ? "?" + q.toString() : "") + url.hash;
@@ -1290,6 +1679,29 @@
       state.sign = Number(e.target.value);
       refreshAll();
     });
+    $("danceSel")?.addEventListener("change", (e) => {
+      state.dance = Number(e.target.value) || 0;
+      if (state.dance > 0 && (state.action === "sit" || state.action === "lay")) {
+        state.action = "std";
+      }
+      syncControlsFromState();
+      refreshAll();
+    });
+    $("effectBtn")?.addEventListener("click", () => {
+      const menu = $("effectMenu");
+      if (menu && menu.hidden) openEffectMenu();
+      else closeEffectMenu();
+    });
+    $("effectSearch")?.addEventListener("input", (e) => {
+      renderEffectList(e.target.value);
+    });
+    document.addEventListener("click", (e) => {
+      const picker = $("effectPicker");
+      if (picker && !picker.contains(e.target)) closeEffectMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeEffectMenu();
+    });
 
     $("copyFigBtn")?.addEventListener("click", async () => {
       const code = currentFigureString();
@@ -1379,6 +1791,32 @@
       if (!btn || !state.engine) return;
       const grid = e.currentTarget;
       const catKey = state.activeCat;
+      if (catKey === "hi") {
+        if (btn.classList.contains("av-tile-none")) {
+          state.handitem = 0;
+        } else {
+          const id = Number(btn.dataset.hiId);
+          if (!Number.isFinite(id)) return;
+          state.handitem = state.handitem === id ? 0 : id;
+        }
+        syncActiveGridSelectionAndColors();
+        refreshAll();
+        return;
+      }
+      if (catKey === "fx") {
+        if (btn.classList.contains("av-tile-none")) {
+          state.effect = 0;
+        } else {
+          const id = Number(btn.dataset.fxId);
+          if (!Number.isFinite(id)) return;
+          state.effect = state.effect === id ? 0 : id;
+          if (state.effect > 0 && state.action === "lay") state.action = "std";
+        }
+        syncControlsFromState();
+        syncActiveGridSelectionAndColors();
+        refreshAll();
+        return;
+      }
       if (btn.classList.contains("av-tile-none")) {
         delete state.figure[catKey];
         const prev = grid.querySelector('[aria-pressed="true"]');
@@ -1604,6 +2042,17 @@
       }
     }, { passive: true });
     partGrid?.addEventListener("pointerdown", hideTilePreview, { passive: true });
+  }
+
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        clearInterval(state.animTimer);
+        state.animTimer = null;
+      } else if (state.playing && state.engine) {
+        updateAnimationControls();
+      }
+    });
   }
 
   restoreStateFromUrl();

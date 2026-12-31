@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 import argparse
 import json
+import re
 import struct
 import time
 import xml.etree.ElementTree as ET
@@ -34,13 +35,17 @@ FMT_VERSION = 2
 CELL = 56
 COLS = 16
 MAX_INNER = 54
-HI_CELL = 32
+HI_CELL = 56
 HI_COLS = 16
-HI_MAX_INNER = 28
+HI_MAX_INNER = 54
+FX_CELL = 56
+FX_COLS = 16
+FX_MAX_INNER = 50
 HOTELS = ("TR", "COM", "Sandbox")
 STATE_DIR = Path("state")
 OUT_DIR = Path("site/avatar/thumbs")
 HI_ATLAS_PATH = OUT_DIR / "handitems.webp"
+FX_ATLAS_PATH = OUT_DIR / "effects.webp"
 INDEX_PATH = OUT_DIR / "index.json"
 
 
@@ -181,6 +186,7 @@ def parse_swf_lazy(raw, lib_id):
     offsets = {}
     aliases = {}
     manifest_name = lib_id
+    animation_xml = None
     for b in binaries:
         txt = b.rstrip(b"\x00").strip().decode("utf-8", "ignore")
         if not txt.startswith("<") or "<!DOCTYPE" in txt.upper():
@@ -189,7 +195,11 @@ def parse_swf_lazy(raw, lib_id):
             root = ET.fromstring(txt)
         except ET.ParseError:
             continue
-        if root.tag.split("}")[-1].lower() != "manifest":
+        root_tag = root.tag.split("}")[-1].lower()
+        if root_tag == "animation":
+            animation_xml = txt
+            continue
+        if root_tag != "manifest":
             continue
         lib_el = root.find(".//library")
         if lib_el is not None and lib_el.attrib.get("name"):
@@ -235,7 +245,7 @@ def parse_swf_lazy(raw, lib_id):
             ox, oy = offsets.get(key) or offsets.get(sym) or (0, 0)
             assets[key] = (desc, ox, oy)
 
-    return {"assets": assets, "aliases": aliases, "offsets": offsets, "decoded": {}}
+    return {"assets": assets, "aliases": aliases, "offsets": offsets, "decoded": {}, "animation_xml": animation_xml}
 
 
 def decode_bitmap_pil(desc):
@@ -525,7 +535,7 @@ def collect_sets_from_state():
 
 
 def load_existing_index():
-    empty = {"fmt": FMT_VERSION, "v": "", "cell": CELL, "cols": COLS, "cats": {}, "hi": None, "skip": []}
+    empty = {"fmt": FMT_VERSION, "v": "", "cell": CELL, "cols": COLS, "cats": {}, "hi": None, "fx": None, "skip": []}
     if not INDEX_PATH.exists():
         return empty
     try:
@@ -543,15 +553,20 @@ def load_existing_index():
                 pairs = [(int(row[i]), int(row[i + 1])) for i in range(1, len(row), 2)]
                 m[sid] = pairs
             cats[cat] = m
-        raw_hi = data.get("hi")
-        hi = None
-        if isinstance(raw_hi, dict) and isinstance(raw_hi.get("ids"), list):
-            hi = {
-                "cell": int(raw_hi.get("cell") or HI_CELL),
-                "cols": int(raw_hi.get("cols") or HI_COLS),
-                "url": str(raw_hi.get("url") or ""),
-                "ids": [int(x) for x in raw_hi["ids"]],
-            }
+        def _parse_simple_atlas(raw_obj, def_cell, def_cols):
+            if isinstance(raw_obj, dict) and isinstance(raw_obj.get("ids"), list):
+                out = {
+                    "cell": int(raw_obj.get("cell") or def_cell),
+                    "cols": int(raw_obj.get("cols") or def_cols),
+                    "url": str(raw_obj.get("url") or ""),
+                    "ids": [int(x) for x in raw_obj["ids"]],
+                }
+                if isinstance(raw_obj.get("big"), list):
+                    out["big"] = [int(x) for x in raw_obj["big"]]
+                return out
+            return None
+        hi = _parse_simple_atlas(data.get("hi"), HI_CELL, HI_COLS)
+        fx = _parse_simple_atlas(data.get("fx"), FX_CELL, FX_COLS)
         return {
             "fmt": FMT_VERSION,
             "v": str(data.get("v") or ""),
@@ -559,6 +574,7 @@ def load_existing_index():
             "cols": int(data.get("cols") or COLS),
             "cats": cats,
             "hi": hi,
+            "fx": fx,
             "skip": [str(x) for x in (data.get("skip") or [])],
         }
     except Exception:
@@ -577,6 +593,7 @@ def build_handitems_atlas(client_url):
                 ri_ids.add(int(parts[3]))
 
     kept_ids = []
+    big_ids = []
     cells = []
     for rid in sorted(ri_ids):
         res = None
@@ -599,11 +616,13 @@ def build_handitems_atlas(client_url):
             continue
         cropped = im.crop(bbox)
         cw, ch_h = cropped.size
+        if cw > 28 or ch_h > 28:
+            big_ids.append(rid)
         if cw > HI_MAX_INNER or ch_h > HI_MAX_INNER:
             scale = min(HI_MAX_INNER / cw, HI_MAX_INNER / ch_h)
             nw = max(1, int(round(cw * scale)))
             nh = max(1, int(round(ch_h * scale)))
-            cropped = cropped.resize((nw, nh), Image.Resampling.NEAREST)
+            cropped = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
         else:
             nw, nh = cw, ch_h
         cell = Image.new("RGBA", (HI_CELL, HI_CELL), (0, 0, 0, 0))
@@ -623,11 +642,338 @@ def build_handitems_atlas(client_url):
     out.save(tmp, format="WEBP", lossless=True, method=4)
     tmp.replace(HI_ATLAS_PATH)
     kb = HI_ATLAS_PATH.stat().st_size / 1024
-    print(f"built handitems.webp: {len(kept_ids)} items ({HI_COLS * HI_CELL}x{max(1, rows) * HI_CELL}), {kb:.1f} KB")
-    return {"cell": HI_CELL, "cols": HI_COLS, "url": client_url, "ids": kept_ids}
+    print(f"built handitems.webp: {len(kept_ids)} items ({len(big_ids)} big >28px, {HI_COLS * HI_CELL}x{max(1, rows) * HI_CELL}), {kb:.1f} KB")
+    return {"cell": HI_CELL, "cols": HI_COLS, "url": client_url, "ids": kept_ids, "big": big_ids}
 
 
-def compute_atlas_version(cats_present, hi_meta=None):
+def _apply_luma_alpha(im):
+    rgba = im.convert("RGBA")
+    px = rgba.load()
+    w, h = rgba.size
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a == 0:
+                continue
+            m = r if r >= g and r >= b else (g if g >= b else b)
+            px[x, y] = (r, g, b, 0 if m == 0 else (a * m) // 255)
+    return rgba
+
+
+def _int_attr(el, name, default=0):
+    try:
+        return int(el.attrib.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _extract_cross_fx_refs(lib):
+    """Find cross-effect IDs referenced via base='fx{N}_...' or member='...fx{N}_...' inside animation XML."""
+    refs = set()
+    anim_xml = lib.get("animation_xml") if lib else None
+    if not anim_xml:
+        return refs
+    for m in re.finditer(r'(?:\bbase="fx|\bmember="[^"]*?fx)(\d+)_', anim_xml, re.IGNORECASE):
+        try:
+            refs.add(int(m.group(1)))
+        except ValueError:
+            pass
+    return refs
+
+
+def render_effect_thumb(lib, extra_libs=None):
+    """Render only the effect's own layers (no avatar body) cropped tight into a 56x56 cell."""
+    extra_libs = extra_libs or {}
+    if not lib or (not lib.get("assets") and not extra_libs):
+        return None
+
+    cw = ch = 360
+    pad_x = 148
+    origin_y = 220
+    canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    draw_list = []
+
+    def _find_part_res(base_name, pref_dirs, acts):
+        libs_to_try = [lib]
+        m = re.match(r"fx(\d+)_", base_name, re.IGNORECASE)
+        if m:
+            ref_id = int(m.group(1))
+            if ref_id in extra_libs and extra_libs[ref_id] is not lib:
+                libs_to_try.insert(0, extra_libs[ref_id])
+        for target_lib in libs_to_try:
+            for d in pref_dirs:
+                for act in acts:
+                    res = resolve_asset(target_lib, f"h_{act}_{base_name}_1_{d}_0")
+                    if res:
+                        return res
+        return None
+
+    def _paste_res(res, dx=0, dy=0, additive=False):
+        im, ox, oy, fh, fv = res
+        im = im.convert("RGBA")
+        if additive:
+            im = _apply_luma_alpha(im)
+        if fh:
+            im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        if fv:
+            im = im.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        px = pad_x + dx - ox
+        py = origin_y + dy - oy
+        layer = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+        layer.paste(im, (px, py))
+        canvas.alpha_composite(layer)
+
+    anim_xml = lib.get("animation_xml")
+    if anim_xml:
+        try:
+            root = ET.fromstring(anim_xml)
+        except ET.ParseError:
+            root = None
+        if root is not None:
+            dir_el = root.find("./direction[@offset]")
+            pref_dir = (2 + _int_attr(dir_el, "offset", 0)) % 8 if dir_el is not None else 2
+            pref_dirs = (pref_dir, 2, 0, 3, 1, 7)
+
+            # Select best frame: main <frame>, else override="std", else first override
+            frames = root.findall("./frame")
+            if not frames:
+                std_ov = root.find('./override[@override="std"]')
+                if std_ov is not None:
+                    frames = std_ov.findall("./frame")
+            if not frames:
+                first_ov = root.find("./override")
+                if first_ov is not None:
+                    frames = first_ov.findall("./frame")
+            frame_el = frames[len(frames) // 2] if len(frames) > 2 else (frames[0] if frames else None)
+            frame_fxs = {}
+            bp_items = []
+            if frame_el is not None:
+                for fx_el in frame_el.findall("./fx"):
+                    fid = (fx_el.attrib.get("id") or "").strip()
+                    if fid:
+                        frame_fxs[fid] = fx_el
+                for bp_el in frame_el.findall("./bodypart"):
+                    for it_el in bp_el.findall("./item"):
+                        base = (it_el.attrib.get("base") or it_el.attrib.get("id") or "").strip()
+                        if base:
+                            bp_items.append(base)
+            # Some effects (e.g. Tagged*) put replaced <item> only inside <override override="mv">
+            if not bp_items:
+                mv_ov = root.find('./override[@override="mv"]')
+                if mv_ov is not None:
+                    for it_el in mv_ov.findall(".//item"):
+                        base = (it_el.attrib.get("base") or it_el.attrib.get("id") or "").strip()
+                        if base and base not in bp_items:
+                            bp_items.append(base)
+
+            sprite_ids = set()
+            for idx, sp in enumerate(root.findall("./sprite")):
+                sid = (sp.attrib.get("id") or "").strip()
+                if not sid or sid == "avatar":
+                    continue
+                sprite_ids.add(sid)
+                member = (sp.attrib.get("member") or "").strip()
+                ink = _int_attr(sp, "ink", 0)
+                has_dirs = _int_attr(sp, "directions", 0) != 0
+                d_off = (0, 0, 0)
+                for d_el in sp.findall("./direction"):
+                    if _int_attr(d_el, "id", -1) == pref_dir:
+                        d_off = (_int_attr(d_el, "dx"), _int_attr(d_el, "dy"), _int_attr(d_el, "dz"))
+                        break
+                f_el = frame_fxs.get(sid)
+                f_dx = _int_attr(f_el, "dx") if f_el is not None else 0
+                f_dy = _int_attr(f_el, "dy") if f_el is not None else 0
+                f_dz = _int_attr(f_el, "dz") if f_el is not None else 0
+                f_dd = _int_attr(f_el, "dd") if f_el is not None else 0
+                f_fr = _int_attr(f_el, "frame") if f_el is not None else 0
+                sdir = (pref_dir + f_dd) % 8 if has_dirs else 0
+                keys = [
+                    f"h_{member}_{sdir}_{f_fr}",
+                    f"h_{member}_0_{f_fr}",
+                    f"h_{member}_{sdir}_0",
+                    f"h_{member}_0_0",
+                    f"h_std_{sid}_1_{sdir}_{f_fr}",
+                    f"h_std_{sid}_1_0_{f_fr}",
+                ]
+                res = None
+                spr_libs = [lib]
+                mm = re.search(r"fx(\d+)_", member, re.IGNORECASE)
+                if mm:
+                    m_ref = int(mm.group(1))
+                    if m_ref in extra_libs and extra_libs[m_ref] is not lib:
+                        spr_libs.append(extra_libs[m_ref])
+                for tlib in spr_libs:
+                    for k in keys:
+                        res = resolve_asset(tlib, k)
+                        if res:
+                            break
+                    if res:
+                        break
+                if res:
+                    draw_list.append((d_off[2] + f_dz, idx, res, d_off[0] + f_dx, d_off[1] + f_dy, ink == 33))
+
+            added_bases = set()
+            for add_el in root.findall("./add"):
+                aid = (add_el.attrib.get("id") or "").strip()
+                base = (add_el.attrib.get("base") or aid).strip()
+                align = (add_el.attrib.get("align") or "").strip()
+                if not base or base in sprite_ids or base in bp_items or base in added_bases:
+                    continue
+                added_bases.add(base)
+                res = _find_part_res(base, pref_dirs, ("std", "wlk", "sit", "crr"))
+                if res:
+                    dz = -0.5 if align in ("bottom", "behind") else (0.5 if align == "top" else 0.0)
+                    draw_list.append((dz, 100 + len(added_bases), res, 0, 0, False))
+
+            for bi, base in enumerate(bp_items):
+                if base in sprite_ids or base in added_bases:
+                    continue
+                added_bases.add(base)
+                res = _find_part_res(base, pref_dirs, ("std", "wlk", "sit"))
+                if res:
+                    draw_list.append((0.2, 200 + bi, res, 0, 0, False))
+
+    if draw_list:
+        draw_list.sort(key=lambda t: (t[0], t[1]))
+        # Prefer solid layers first if an effect has solid + glow layers
+        has_solid = any(not t[5] for t in draw_list)
+        for _dz, _i, res, dx, dy, additive in draw_list:
+            # Skip purely huge full-screen glow if needed; luma-alpha already cleans black
+            _paste_res(res, dx, dy, additive and (has_solid or True))
+    else:
+        # Fallback: pick the most representative non-empty asset from the library
+        best_key = None
+        best_score = (-1, -1)
+        for k, (desc, _ox, _oy) in lib["assets"].items():
+            w, h = desc[2], desc[3]
+            pref = 2 if "_2_0" in k else (1 if "_0_0" in k else 0)
+            score = (pref, w * h)
+            if score > best_score:
+                best_score = score
+                best_key = k
+        if best_key:
+            res = resolve_asset(lib, best_key)
+            if res:
+                _paste_res(res, 0, 0, False)
+
+    bbox = canvas.getbbox()
+    if not bbox:
+        return None
+    cropped = canvas.crop(bbox)
+    w, h = cropped.size
+    if w <= 0 or h <= 0:
+        return None
+    if w > FX_MAX_INNER or h > FX_MAX_INNER:
+        scale = min(FX_MAX_INNER / w, FX_MAX_INNER / h)
+        nw = max(1, int(round(w * scale)))
+        nh = max(1, int(round(h * scale)))
+        resample = Image.Resampling.LANCZOS if scale < 0.65 else Image.Resampling.NEAREST
+        cropped = cropped.resize((nw, nh), resample)
+    else:
+        nw, nh = w, h
+    cell = Image.new("RGBA", (FX_CELL, FX_CELL), (0, 0, 0, 0))
+    cell.paste(cropped, ((FX_CELL - nw) // 2, (FX_CELL - nh) // 2), cropped)
+    return cell if cell.getbbox() else None
+
+
+def _load_effectmap_entries(client_url):
+    xml_bytes = fetch_bytes(f"{client_url}effectmap.xml", timeout=20)
+    root = ET.fromstring(xml_bytes.decode("utf-8", "ignore"))
+    out = {}
+    for el in root.findall(".//effect"):
+        eid = (el.attrib.get("id") or "").strip()
+        lib_name = (el.attrib.get("lib") or "").strip()
+        etype = (el.attrib.get("type") or "").strip().lower()
+        if not eid or not lib_name or etype == "dance" or eid.startswith("dance."):
+            continue
+        try:
+            id_num = int(eid)
+        except ValueError:
+            continue
+        out[id_num] = lib_name
+    return out
+
+
+def build_effects_atlas(client_url, workers=8, patch_ids=None, existing_fx_meta=None):
+    """Download effectmap.xml and build or selectively patch effects.webp."""
+    id_to_lib = _load_effectmap_entries(client_url)
+    is_patch = bool(patch_ids and existing_fx_meta and FX_ATLAS_PATH.exists())
+    target_ids = sorted(i for i in patch_ids if i in id_to_lib) if is_patch else sorted(id_to_lib)
+    mode_lbl = f"patching {len(target_ids)}" if is_patch else f"downloading {len(target_ids)}"
+    print(f"Effects atlas ({mode_lbl} SWFs) with {workers} workers...")
+
+    loaded = {}
+
+    def _dl(id_num):
+        lib_name = id_to_lib[id_num]
+        raw = fetch_bytes(f"{client_url}{lib_name}.swf", timeout=15)
+        return id_num, parse_swf_lazy(raw, lib_name)
+
+    t0 = time.time()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = {pool.submit(_dl, i): i for i in target_ids}
+        for f in as_completed(futs):
+            try:
+                eid, lib = f.result()
+                loaded[eid] = lib
+            except Exception:
+                pass
+
+    # Fetch any cross-referenced sibling effect SWFs (e.g. fx45 -> fx38, fx49 -> fx40)
+    missing_refs = set()
+    for eid, lib in loaded.items():
+        for ref_id in _extract_cross_fx_refs(lib):
+            if ref_id != eid and ref_id not in loaded and ref_id in id_to_lib:
+                missing_refs.add(ref_id)
+    if missing_refs:
+        print(f"  fetching {len(missing_refs)} cross-referenced sibling SWFs: {sorted(missing_refs)}")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = {pool.submit(_dl, i): i for i in sorted(missing_refs)}
+            for f in as_completed(futs):
+                try:
+                    eid, lib = f.result()
+                    loaded[eid] = lib
+                except Exception:
+                    pass
+
+    results = {}
+    if is_patch:
+        sheet = Image.open(FX_ATLAS_PATH).convert("RGBA")
+        old_cell = int(existing_fx_meta.get("cell") or FX_CELL)
+        old_cols = int(existing_fx_meta.get("cols") or FX_COLS)
+        for slot, old_id in enumerate(existing_fx_meta.get("ids") or []):
+            if old_id in target_ids:
+                continue
+            r, c = divmod(slot, old_cols)
+            results[old_id] = sheet.crop((c * old_cell, r * old_cell, (c + 1) * old_cell, (r + 1) * old_cell))
+
+    rendered_count = 0
+    for id_num in target_ids:
+        lib = loaded.get(id_num)
+        if not lib:
+            continue
+        cell = render_effect_thumb(lib, extra_libs=loaded)
+        if cell is not None:
+            results[id_num] = cell
+            rendered_count += 1
+    print(f"Rendered {rendered_count}/{len(target_ids)} effect thumbs in {time.time() - t0:.1f}s")
+
+    kept_ids = sorted(results)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    rows = (len(kept_ids) + FX_COLS - 1) // FX_COLS
+    out = Image.new("RGBA", (FX_COLS * FX_CELL, max(1, rows) * FX_CELL), (0, 0, 0, 0))
+    for slot, id_num in enumerate(kept_ids):
+        r, c = divmod(slot, FX_COLS)
+        out.paste(results[id_num], (c * FX_CELL, r * FX_CELL))
+    tmp = FX_ATLAS_PATH.with_suffix(".tmp")
+    out.save(tmp, format="WEBP", lossless=True, method=4)
+    tmp.replace(FX_ATLAS_PATH)
+    kb = FX_ATLAS_PATH.stat().st_size / 1024
+    print(f"built effects.webp: {len(kept_ids)} effects ({FX_COLS * FX_CELL}x{max(1, rows) * FX_CELL}), {kb:.1f} KB")
+    return {"cell": FX_CELL, "cols": FX_COLS, "url": client_url, "ids": kept_ids}
+
+
+def compute_atlas_version(cats_present, hi_meta=None, fx_meta=None):
     h = sha256()
     for cat in CATS:
         if cat not in cats_present:
@@ -637,6 +983,8 @@ def compute_atlas_version(cats_present, hi_meta=None):
             h.update(p.read_bytes())
     if hi_meta and HI_ATLAS_PATH.exists():
         h.update(HI_ATLAS_PATH.read_bytes())
+    if fx_meta and FX_ATLAS_PATH.exists():
+        h.update(FX_ATLAS_PATH.read_bytes())
     return h.hexdigest()[:12]
 
 
@@ -706,6 +1054,7 @@ def main():
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--retry-skip", action="store_true")
     ap.add_argument("--rebuild", default="", help="Comma-separated categories to rebuild from scratch (e.g. hr)")
+    ap.add_argument("--patch-effects", default="", help="Comma-separated effect IDs to re-render in place inside effects.webp")
     args = ap.parse_args()
 
     client_url, union = collect_sets_from_state()
@@ -717,13 +1066,26 @@ def main():
     cols = idx["cols"]
     existing_cats = idx["cats"]
     hi_meta = idx["hi"]
+    fx_meta = idx["fx"]
     rebuild_raw = {c.strip() for c in args.rebuild.split(",") if c.strip()}
     rebuild_set = {c for c in rebuild_raw if c in CATS}
+    patch_fx_ids = set()
+    for tok in args.patch_effects.split(","):
+        tok = tok.strip()
+        if tok.isdigit():
+            patch_fx_ids.add(int(tok))
     need_hi = (
         ("handitems" in rebuild_raw)
         or (not HI_ATLAS_PATH.exists())
         or (not hi_meta)
         or (hi_meta.get("url") != client_url)
+    )
+    need_fx = (
+        ("effects" in rebuild_raw)
+        or bool(patch_fx_ids)
+        or (not FX_ATLAS_PATH.exists())
+        or (not fx_meta)
+        or (fx_meta.get("url") != client_url)
     )
     for rc in rebuild_set:
         existing_cats.pop(rc, None)
@@ -741,7 +1103,7 @@ def main():
     if args.limit and len(missing) > args.limit:
         missing = missing[:args.limit]
 
-    if not missing and not need_hi:
+    if not missing and not need_hi and not need_fx:
         print("Avatar atlases v2 up to date (0 missing sets).")
         return
 
@@ -820,11 +1182,17 @@ def main():
         hi_meta = build_handitems_atlas(client_url)
         hi_changed = True
 
-    if not new_by_cat and not skipped_changed and not hi_changed:
+    fx_changed = False
+    if need_fx:
+        use_patch = patch_fx_ids if (patch_fx_ids and "effects" not in rebuild_raw) else None
+        fx_meta = build_effects_atlas(client_url, workers=max(1, args.workers), patch_ids=use_patch, existing_fx_meta=fx_meta)
+        fx_changed = True
+
+    if not new_by_cat and not skipped_changed and not hi_changed and not fx_changed:
         print("No atlas changes written.")
         return
 
-    version = compute_atlas_version(updated_cats, hi_meta)
+    version = compute_atlas_version(updated_cats, hi_meta, fx_meta)
     payload = {
         "fmt": FMT_VERSION,
         "v": version,
@@ -835,10 +1203,12 @@ def main():
     }
     if hi_meta:
         payload["hi"] = hi_meta
+    if fx_meta:
+        payload["fx"] = fx_meta
     tmp = INDEX_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf8")
     tmp.replace(INDEX_PATH)
-    print(f"index.json (v2) updated: v={version}, patched_cats={len(new_by_cat)}, hi={len(hi_meta['ids']) if hi_meta else 0}, skip={len(new_skips)}")
+    print(f"index.json (v2) updated: v={version}, patched_cats={len(new_by_cat)}, hi={len(hi_meta['ids']) if hi_meta else 0}, fx={len(fx_meta['ids']) if fx_meta else 0}, skip={len(new_skips)}")
 
 
 if __name__ == "__main__":

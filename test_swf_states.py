@@ -345,14 +345,14 @@ class SwfStatesTests(unittest.TestCase):
     def test_retry_prioritizes_new_keys_and_preserves_cached_revisions(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "states.json"
-            full_b = [[0], [], 0, [2], 0, 1, 1, [], 1]
+            full_b = [[0], [], 0, [2], 0, 1, 1, [], 1, "", ""]
             saved = {"a:1": None, "b:1": full_b}
             out.write_text(json.dumps(saved))
             args = ["--output", str(out), "--limit", "1", "--retry-errors"]
             with (
                 mock.patch.object(build_swf_states, "collect_active_keys", return_value=["a:1", "b:2"]),
                 mock.patch.object(build_swf_states, "fetch_and_parse",
-                                  side_effect=lambda key, delay: (key, "ok", [[0], [], 0, [2], 0, 1, 1, [], 1])) as fetch,
+                                  side_effect=lambda key, delay: (key, "ok", [[0], [], 0, [2], 0, 1, 1, [], 1, "", ""])) as fetch,
             ):
                 build_swf_states.main(args)
                 self.assertEqual(fetch.call_args.args[0], "b:2")
@@ -375,8 +375,8 @@ class SwfStatesTests(unittest.TestCase):
             furni_path = hotel_dir / "furnidata.json"
             out_path = state_dir / "furnistatedata.json"
 
-            full_a = [[0], [], 0, [2], 0, 1, 1, [], 1]
-            full_b = [[0, 1], [], 1, [0, 2], 1, 2, 3, [], 5]
+            full_a = [[0], [], 0, [2], 0, 1, 1, [], 1, "", ""]
+            full_b = [[0, 1], [], 1, [0, 2], 1, 2, 3, [], 5, "", ""]
             furni_path.write_text(json.dumps({
                 "room:1": {"classname": "a", "revision": 1},
                 "room:2": {"classname": "b", "revision": 1},
@@ -390,7 +390,7 @@ class SwfStatesTests(unittest.TestCase):
 
             def fake_fetch(key, delay=0.0):
                 called.append(key)
-                return (key, "ok", [[0], [], 0, [2], 0, 1, 1, [], 1])
+                return (key, "ok", [[0], [], 0, [2], 0, 1, 1, [], 1, "", ""])
 
             with (
                 mock.patch.object(build_swf_states, "INDEX_PATH", index_path),

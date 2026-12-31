@@ -451,17 +451,53 @@ window.SwfViewer = (() => {
   }
 
   function compositeFromInk(ink) {
-    switch (String(ink || "").toUpperCase()) {
+    switch (String(ink || "").trim().toUpperCase()) {
       case "ADD":
+      case "1":
         return "lighter";
       case "SUBTRACT":
+      case "2":
       case "DARKEN":
+      case "3":
         return "darken";
+      case "DIFFERENCE":
+      case "4":
+      case "INVERT":
+      case "6":
+        return "difference";
       case "MULTIPLY":
+      case "5":
         return "multiply";
+      case "SCREEN":
+      case "7":
+        return "screen";
+      case "OVERLAY":
+        return "overlay";
+      case "LIGHTEN":
+        return "lighten";
       default:
         return "source-over";
     }
+  }
+
+  function resolveLayerFrameIndex(layer, frameIndex, randomSeed = 0) {
+    const frames = layer && Array.isArray(layer.frames) ? layer.frames : [];
+    if (!frames.length) return -1;
+    const repeat = Math.max(1, Number(layer.repeat) || 1);
+    const seed = layer.randomStart && randomSeed ? Math.floor(Number(randomSeed) || 0) : 0;
+    const step = Math.floor((Number(frameIndex) || 0) / repeat) + seed;
+    const loopCount = Number(layer.loopCount) || 0;
+    if (loopCount > 0) {
+      const maxStep = frames.length * loopCount - 1;
+      const clamped = Math.min(maxStep, Math.max(0, step));
+      return clamped % frames.length;
+    }
+    return ((step % frames.length) + frames.length) % frames.length;
+  }
+
+  function resolveLayerFrame(layer, frameIndex, randomSeed = 0) {
+    const idx = resolveLayerFrameIndex(layer, frameIndex, randomSeed);
+    return idx >= 0 ? layer.frames[idx] : null;
   }
 
   async function parseSwf(arrayBuffer) {
@@ -853,8 +889,9 @@ window.SwfViewer = (() => {
         alpha: Math.max(0, Math.min(255, alpha)),
       });
     }
-    const objEl = queryAll("object[visualization]")[0];
+    const objEl = queryAll("object[visualization]")[0] || queryAll("object")[0];
     const visType = objEl ? (objEl.getAttribute("visualization") || "").trim() : "";
+    const logicType = objEl ? (objEl.getAttribute("logic") || "").trim() : "";
     const isResolutionBadge =
       (visType === "furniture_achievement_resolution" ||
         visType === "furniture_badge_display") &&
@@ -1105,9 +1142,29 @@ window.SwfViewer = (() => {
           tintHex = "383838";
         }
         const repeat = Math.max(1, Math.min(120, numAttr(animLayer, "frameRepeat", 1)));
+        const rawLayerLoop =
+          animLayer && animLayer.hasAttribute("loopCount")
+            ? numAttr(animLayer, "loopCount", 0)
+            : 0;
+        const loopCount = rawLayerLoop > 0 ? Math.min(100, rawLayerLoop) : 0;
+        const animRandomStart = Boolean(
+          (animEntry && animEntry.el && boolAttr(animEntry.el, "randomStart")) ||
+            (animLayer && boolAttr(animLayer, "random"))
+        );
 
-        const seqEl = animLayer ? directChildren(animLayer, "frameSequence")[0] : null;
-        const frameEls = seqEl ? directChildren(seqEl, "frame") : [];
+        const seqEls = animLayer ? directChildren(animLayer, "frameSequence") : [];
+        const frameEls = [];
+        for (let sIdx = 0; sIdx < seqEls.length; sIdx++) {
+          const sEl = seqEls[sIdx];
+          const sFrames = directChildren(sEl, "frame");
+          if (!sFrames.length) continue;
+          const sLoop = sEl.hasAttribute("loopCount")
+            ? Math.max(1, Math.min(20, numAttr(sEl, "loopCount", 1)))
+            : 1;
+          for (let r = 0; r < sLoop; r++) {
+            for (let k = 0; k < sFrames.length; k++) frameEls.push(sFrames[k]);
+          }
+        }
         const forcedTagFrame =
           opts && opts.tagFrames && tag && opts.tagFrames[tag] != null
             ? Number(opts.tagFrames[tag])
@@ -1233,6 +1290,8 @@ window.SwfViewer = (() => {
           alpha: alpha / 255,
           compositeOp,
           repeat,
+          loopCount,
+          randomStart: animRandomStart,
           isShadow: false,
           frames,
         });
@@ -1247,11 +1306,17 @@ window.SwfViewer = (() => {
       let maxX = -Infinity;
       let maxY = -Infinity;
       let hasAnimation = false;
+      let hasRandomStart = false;
       let duration = 1;
 
       for (const layer of layers) {
         if (layer.frames.length > 1) hasAnimation = true;
-        duration = Math.max(duration, layer.frames.length * layer.repeat);
+        if (layer.randomStart) hasRandomStart = true;
+        const layerDur =
+          layer.loopCount > 0
+            ? Math.min(600, layer.frames.length * layer.repeat * layer.loopCount)
+            : layer.frames.length * layer.repeat;
+        duration = Math.max(duration, layerDur);
         for (const f of layer.frames) {
           if (!f) continue;
           if (f.x < minX) minX = f.x;
@@ -1271,6 +1336,7 @@ window.SwfViewer = (() => {
         layers,
         bounds: { minX, minY, maxX, maxY, width, height },
         hasAnimation,
+        hasRandomStart,
         duration,
       };
     }
@@ -1288,6 +1354,8 @@ window.SwfViewer = (() => {
 
     return {
       size: visSize,
+      visType,
+      logicType,
       directions,
       states,
       transitions,
@@ -1383,7 +1451,7 @@ window.SwfViewer = (() => {
           continue;
         }
       }
-      const f = layer.frames[Math.floor(frameIndex / layer.repeat) % layer.frames.length];
+      const f = resolveLayerFrame(layer, frameIndex);
       if (!f) continue;
       const liftY = particleRunner ? particleRunner.getSpriteOffset(layer.index) : null;
 
@@ -1734,7 +1802,7 @@ window.SwfViewer = (() => {
       let sig = "";
       for (let i = 0; i < scene.layers.length; i++) {
         const layer = scene.layers[i];
-        sig += (i ? "," : "") + (Math.floor(t / layer.repeat) % layer.frames.length);
+        sig += (i ? "," : "") + resolveLayerFrameIndex(layer, t);
       }
       if (sig === prevSig && unique.length) {
         unique[unique.length - 1].tickCount++;
@@ -1922,7 +1990,7 @@ window.SwfViewer = (() => {
           let sig = "";
           for (let i = 0; i < sc.layers.length; i++) {
             const layer = sc.layers[i];
-            sig += (i ? "," : "") + (Math.floor(t / layer.repeat) % layer.frames.length);
+            sig += (i ? "," : "") + resolveLayerFrameIndex(layer, t);
           }
           if (sig === prevSig && unique.length) {
             unique[unique.length - 1].tickCount++;
@@ -2348,7 +2416,7 @@ window.SwfViewer = (() => {
           continue;
         }
       }
-      const f = layer.frames[Math.floor(frameIndex / layer.repeat) % layer.frames.length];
+      const f = resolveLayerFrame(layer, frameIndex);
       if (!f) continue;
       const liftY = activePr ? activePr.getSpriteOffset(layer.index) : null;
 
@@ -2913,12 +2981,15 @@ window.SwfViewer = (() => {
         let justDragged = false;
         let frame = 0;
         let playing = false;
+        let playbackSpeed = 1;
         let exporting = false;
         let lastTick = 0;
         let scene = null;
         let particleRunner = null;
         let particleConfig = null;
         let syncLayerRows = null;
+        let syncInfoPane = null;
+        let updateInfoFrameOnly = null;
         const stateButtons = [];
         let compactStatesMode = false;
         let stateSelectEl = null;
@@ -3299,15 +3370,20 @@ window.SwfViewer = (() => {
             setBtnAttr(animBtn, "aria-pressed", String(active));
           }
           if (metaEl) {
-            if (activeTransition) {
-              metaEl.textContent =
-                activeTransition.from === activeTransition.to
-                  ? `dir ${directions[dirIdx]} · ${activeTransition.from} → ${activeTransition.id} → ${activeTransition.to}`
-                  : `dir ${directions[dirIdx]} · ${activeTransition.from} → ${activeTransition.to}`;
-            } else {
-              metaEl.textContent = `dir ${directions[dirIdx]} · state ${visibleStates[stateIdx]}`;
-            }
+            const baseMeta = activeTransition
+              ? activeTransition.from === activeTransition.to
+                ? `dir ${directions[dirIdx]} · ${activeTransition.from} → ${activeTransition.id} → ${activeTransition.to}`
+                : `dir ${directions[dirIdx]} · ${activeTransition.from} → ${activeTransition.to}`
+              : `dir ${directions[dirIdx]} · state ${visibleStates[stateIdx]}`;
+            const showFrameInfo = Boolean(
+              scene && scene.hasAnimation && (!playing || playbackSpeed !== 1) && !particleRunner
+            );
+            const framePart = showFrameInfo ? ` · ${frame + 1}/${scene.duration}` : "";
+            const speedPart =
+              scene && scene.hasAnimation && playbackSpeed !== 1 ? ` · ${playbackSpeed}×` : "";
+            metaEl.textContent = baseMeta + framePart + speedPart;
           }
+          if (syncInfoPane) syncInfoPane();
           updateDownloadLabel();
         }
 
@@ -3345,6 +3421,23 @@ window.SwfViewer = (() => {
           }
         }
 
+        function stepFrame(delta) {
+          if (destroyed || !scene || !scene.hasAnimation) return;
+          playing = false;
+          stopLoop();
+          if (particleRunner) {
+            if (delta > 0) {
+              for (let s = 0; s < delta; s++) particleRunner.step();
+              frame = (frame + delta) % Math.max(1, scene.duration);
+            }
+          } else {
+            const total = Math.max(1, scene.duration);
+            frame = ((frame + delta) % total + total) % total;
+          }
+          updateControls();
+          drawCurrent();
+        }
+
         function startLoop() {
           stopLoop();
           if (!playing || !scene || !scene.hasAnimation || destroyed) return;
@@ -3355,7 +3448,8 @@ window.SwfViewer = (() => {
               rafId = 0;
               return;
             }
-            const stepMs = particleRunner ? PS_UPDATE_INTERVAL_MS : 1000 / ANIMATION_FPS;
+            const baseStepMs = particleRunner ? PS_UPDATE_INTERVAL_MS : 1000 / ANIMATION_FPS;
+            const stepMs = baseStepMs / Math.max(0.25, playbackSpeed);
             const delta = Math.max(0, Math.min(250, now - lastTick));
             lastTick = now;
             accMs += delta;
@@ -3373,6 +3467,7 @@ window.SwfViewer = (() => {
                 for (let s = 0; s < steps; s++) particleRunner.step();
               }
               drawCurrent();
+              if (updateInfoFrameOnly) updateInfoFrameOnly();
             }
             rafId = requestAnimationFrame(tick);
           };
@@ -3622,12 +3717,13 @@ window.SwfViewer = (() => {
           return;
         }
 
-        // Özel katman kontrolleri (Ayarlar: COLOR1/2, BADGE, wired_emblem, sayı/süre + Katmanlar: tüm katman aç/kapa)
+        // Özel katman kontrolleri (Ayarlar: COLOR1/2, BADGE, wired_emblem, sayı/süre + Katmanlar + Bilgi)
         const sTags = model.specialTags || {};
         const layerMeta = Array.isArray(model.layerMeta) ? model.layerMeta : [];
         const hasSettingsTab = Boolean(sTags.any);
         const hasLayersTab = layerMeta.length > 1;
-        if (extraBtn && extraPanel && (hasSettingsTab || hasLayersTab) && typeof extraPanel.replaceChildren === "function") {
+        const hasInfoTab = true;
+        if (extraBtn && extraPanel && (hasSettingsTab || hasLayersTab || hasInfoTab) && typeof extraPanel.replaceChildren === "function") {
           extraPanel.replaceChildren();
           extraBtn.hidden = false;
           setBtnAttr(extraBtn, "aria-expanded", "false");
@@ -3638,6 +3734,7 @@ window.SwfViewer = (() => {
             if (contextMenu && contextMenu.menu) contextMenu.menu.hidden = true;
             extraPanel.hidden = !open;
             setBtnAttr(extraBtn, "aria-expanded", String(open));
+            if (open && syncInfoPane) syncInfoPane();
           };
           extraPanel.onclick = (e) => e.stopPropagation();
 
@@ -3650,32 +3747,38 @@ window.SwfViewer = (() => {
           settingsPane.className = "ep-pane";
           const layersPane = document.createElement("div");
           layersPane.className = "ep-pane";
+          const infoPane = document.createElement("div");
+          infoPane.className = "ep-pane";
 
-          if (hasSettingsTab && hasLayersTab) {
+          const tabDefs = [];
+          if (hasSettingsTab) tabDefs.push({ key: "settings", label: "Ayarlar", pane: settingsPane });
+          if (hasLayersTab) tabDefs.push({ key: "layers", label: `Katmanlar (${layerMeta.length})`, pane: layersPane });
+          if (hasInfoTab) tabDefs.push({ key: "info", label: "Bilgi", pane: infoPane });
+
+          if (tabDefs.length > 1) {
             const mainTabs = document.createElement("div");
             mainTabs.className = "ep-tabs ep-main-tabs";
-            const tSet = document.createElement("button");
-            tSet.type = "button";
-            tSet.textContent = "Ayarlar";
-            const tLay = document.createElement("button");
-            tLay.type = "button";
-            tLay.textContent = `Katmanlar (${layerMeta.length})`;
+            const tabBtns = [];
             const showPane = (which) => {
-              const isSet = which === "settings";
-              settingsPane.hidden = !isSet;
-              layersPane.hidden = isSet;
-              setBtnAttr(tSet, "aria-pressed", String(isSet));
-              setBtnAttr(tLay, "aria-pressed", String(!isSet));
+              for (let i = 0; i < tabDefs.length; i++) {
+                const isAct = tabDefs[i].key === which;
+                tabDefs[i].pane.hidden = !isAct;
+                setBtnAttr(tabBtns[i], "aria-pressed", String(isAct));
+              }
+              if (which === "info" && syncInfoPane) syncInfoPane();
             };
-            tSet.onclick = () => showPane("settings");
-            tLay.onclick = () => showPane("layers");
-            mainTabs.append(tSet, tLay);
-            extraPanel.append(mainTabs, settingsPane, layersPane);
-            showPane("settings");
-          } else if (hasSettingsTab) {
-            extraPanel.append(settingsPane);
+            for (const td of tabDefs) {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.textContent = td.label;
+              btn.onclick = () => showPane(td.key);
+              tabBtns.push(btn);
+              mainTabs.append(btn);
+            }
+            extraPanel.append(mainTabs, ...tabDefs.map((t) => t.pane));
+            showPane(tabDefs[0].key);
           } else {
-            extraPanel.append(layersPane);
+            extraPanel.append(tabDefs[0].pane);
           }
 
           let syncWiredBtn = null;
@@ -4131,6 +4234,130 @@ window.SwfViewer = (() => {
             sec.append(head, listEl);
             layersPane.append(sec);
           }
+
+          if (hasInfoTab) {
+            const playSec = document.createElement("div");
+            playSec.className = "ep-sec";
+            const playTitle = document.createElement("span");
+            playTitle.className = "ep-title";
+            playTitle.textContent = "Oynatma";
+
+            const stepRow = document.createElement("div");
+            stepRow.className = "ep-step-row";
+            const prevFrameBtn = document.createElement("button");
+            prevFrameBtn.type = "button";
+            prevFrameBtn.className = "ep-step-btn";
+            prevFrameBtn.textContent = "‹";
+            prevFrameBtn.title = "Önceki kare ( , )";
+            setBtnAttr(prevFrameBtn, "aria-label", "Önceki kare");
+            prevFrameBtn.onclick = () => stepFrame(-1);
+
+            const frameCountEl = document.createElement("span");
+            frameCountEl.className = "ep-frame-count";
+            frameCountEl.textContent = "1 / 1";
+
+            const nextFrameBtn = document.createElement("button");
+            nextFrameBtn.type = "button";
+            nextFrameBtn.className = "ep-step-btn";
+            nextFrameBtn.textContent = "›";
+            nextFrameBtn.title = "Sonraki kare ( . )";
+            setBtnAttr(nextFrameBtn, "aria-label", "Sonraki kare");
+            nextFrameBtn.onclick = () => stepFrame(1);
+
+            stepRow.append(prevFrameBtn, frameCountEl, nextFrameBtn);
+
+            const speedTabs = document.createElement("div");
+            speedTabs.className = "ep-tabs ep-speed-tabs";
+            const speeds = [0.5, 1, 2];
+            const speedBtns = speeds.map((sp) => {
+              const b = document.createElement("button");
+              b.type = "button";
+              b.textContent = `${sp}×`;
+              b.onclick = () => {
+                playbackSpeed = sp;
+                updateControls();
+                if (playing && scene && scene.hasAnimation) startLoop();
+              };
+              speedTabs.append(b);
+              return { sp, b };
+            });
+            playSec.append(playTitle, stepRow, speedTabs);
+
+            const metaSec = document.createElement("div");
+            metaSec.className = "ep-sec";
+            const metaTitle = document.createElement("span");
+            metaTitle.className = "ep-title";
+            metaTitle.textContent = "SWF Özeti";
+            const infoGrid = document.createElement("dl");
+            infoGrid.className = "ep-info";
+            const addInfoRow = (label, value) => {
+              const dt = document.createElement("dt");
+              dt.textContent = label;
+              const dd = document.createElement("dd");
+              dd.textContent = value;
+              dd.title = value;
+              infoGrid.append(dt, dd);
+            };
+            addInfoRow("Görselleştirme", model.visType || "—");
+            addInfoRow("Mantık", model.logicType || "—");
+            addInfoRow("Ölçek", String(model.size));
+            addInfoRow("Yönler", directions.join(", "));
+            addInfoRow("Durumlar", String(visibleStates.length));
+            addInfoRow("Geçişler", String((model.transitions || []).length));
+            addInfoRow("Parçacık", model.particleSystemsBySize ? "Var" : "Yok");
+            metaSec.append(metaTitle, infoGrid);
+
+            const layMetaSec = document.createElement("div");
+            layMetaSec.className = "ep-sec";
+            const layMetaTitle = document.createElement("span");
+            layMetaTitle.className = "ep-title";
+            layMetaTitle.textContent = `Katman Detayı (${layerMeta.length})`;
+            const layMetaList = document.createElement("div");
+            layMetaList.className = "ep-layer-meta";
+            for (let i = 0; i < layerMeta.length; i++) {
+              const lm = layerMeta[i];
+              const r = document.createElement("div");
+              r.className = "ep-lm-row";
+              const name = document.createElement("span");
+              name.className = "ep-lm-letter";
+              name.textContent = lm.letter;
+              const details = [];
+              if (lm.ink) details.push(lm.ink);
+              if (lm.alpha < 255) details.push(`α${lm.alpha}`);
+              if (lm.tag) details.push(lm.tag);
+              const desc = document.createElement("span");
+              desc.className = "ep-lm-desc";
+              desc.textContent = details.length ? details.join(" · ") : "normal";
+              desc.title = desc.textContent;
+              r.append(name, desc);
+              layMetaList.append(r);
+            }
+            layMetaSec.append(layMetaTitle, layMetaList);
+
+            infoPane.append(playSec, metaSec, layMetaSec);
+
+            updateInfoFrameOnly = () => {
+              if (!scene) return;
+              if (particleRunner) {
+                frameCountEl.textContent = "Parçacık";
+              } else {
+                frameCountEl.textContent = `${frame + 1} / ${Math.max(1, scene.duration)}`;
+              }
+            };
+
+            syncInfoPane = () => {
+              const hasAnim = Boolean(scene && scene.hasAnimation);
+              playSec.hidden = !hasAnim;
+              if (hasAnim) {
+                updateInfoFrameOnly();
+                prevFrameBtn.disabled = Boolean(particleRunner);
+                for (const item of speedBtns) {
+                  setBtnAttr(item.b, "aria-pressed", String(item.sp === playbackSpeed));
+                }
+              }
+            };
+            syncInfoPane();
+          }
         } else {
           if (extraBtn) extraBtn.hidden = true;
           if (extraPanel) extraPanel.hidden = true;
@@ -4442,6 +4669,16 @@ window.SwfViewer = (() => {
           } else if (e.key === "ArrowDown") {
             e.preventDefault();
             triggerCycleOrSelf();
+          } else if (e.key === ",") {
+            if (scene && scene.hasAnimation && !particleRunner) {
+              e.preventDefault();
+              stepFrame(-1);
+            }
+          } else if (e.key === ".") {
+            if (scene && scene.hasAnimation) {
+              e.preventDefault();
+              stepFrame(1);
+            }
           } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
             e.preventDefault();
             try {
@@ -4818,5 +5055,10 @@ window.SwfViewer = (() => {
     mountDetail,
     createListLoader,
     prefetchSwf,
+    _internal: {
+      compositeFromInk,
+      resolveLayerFrameIndex,
+      resolveLayerFrame,
+    },
   };
 })();
