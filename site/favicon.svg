@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-<rect width="32" height="32" rx="7" fill="#183466"/>
-<path fill="#ffcf52" d="M5 5h5.5v7H16V5h5.5v20H16v-8h-5.5v8H5z"/>
-<g fill="none" stroke-linecap="round">
-<path stroke="#183466" stroke-width="5" d="M25 25l3.5 3.5"/>
-<circle cx="21.5" cy="21.5" r="5" stroke="#183466" stroke-width="4"/>
-<path stroke="#fff" stroke-width="3" d="M25 25l3.5 3.5"/>
-<circle cx="21.5" cy="21.5" r="5" stroke="#fff" stroke-width="2.5"/>
-</g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#134c78"/><path fill="#ffe000" d="M5 5L10.5 5L10.5 12L16 12L16 5L21.5 5L21.5 25L16 25L16 17L10.5 17L10.5 25L5 25z" transform="matrix(1 0 0 1 2.749987991608 0.9999973200373)"/><g fill="none" stroke-linecap="round"><g transform="matrix(1 0 0 1 0.8261628708445 0.768722946945)"><path stroke="#134c78" stroke-width="5" d="M25 25l3.5 3.5" transform="matrix(0.9714349620989 0 0 0.9714349620989 1.053763030201 1.053770931066)" stroke-linecap="round"/><circle cx="21.5" cy="21.5" r="5" stroke="#134c78" stroke-width="4"/><path stroke="#fff" stroke-width="3" d="M25 25l3.5 3.5" transform="matrix(1 0 0 1 0.3396458188284 0.3396458188284)"/><circle cx="21.5" cy="21.5" r="5" stroke="#fff" stroke-width="2.5"/></g></g></svg>
