@@ -334,3 +334,82 @@ test("AvatarEffects resolveFrameState matches mv/std overrides by priority (Cat.
   assert.equal(AvatarEffects.resolveFrameState(catAnim, 1, ["mv", "wlk", "std"]).frame.tag, "walk1");
   assert.equal(AvatarEffects.resolveFrameState(catAnim, 0, ["sit"]).frame.tag, "walk0");
 });
+
+const SwfVisualizations = (() => {
+  const code = fs.readFileSync(path.resolve("site/swf-visualizations.js"), "utf8");
+  const w = {};
+  const ctx = { window: w, self: w, globalThis: w, Map, Set, Array, Object, Number, String, Boolean, Math };
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  return w.SwfVisualizations;
+})();
+
+test("SwfVisualizations createPlanetRunner matches Rustbbo moons_follow_their_planet", () => {
+  const system = [
+    { id: 0, name: "sun", parent: -1, radius: 0, arcSpeed: 0, arcOffset: 0, height: 3 },
+    { id: 1, name: "earth", parent: 0, radius: 0.5, arcSpeed: 0, arcOffset: 0, height: 0 },
+    { id: 2, name: "moon", parent: 1, radius: 0.25, arcSpeed: 900, arcOffset: 0, height: 0 },
+  ];
+  const runner = SwfVisualizations.createPlanetRunner(system, 64);
+  assert.deepEqual(JSON.parse(JSON.stringify(runner.getLayerTransform(0))), { dx: 0, dy: -96, dz: 0 });
+  assert.deepEqual(JSON.parse(JSON.stringify(runner.getLayerTransform(1))), { dx: 16, dy: -88, dz: 1 });
+  for (let i = 0; i < 5; i++) runner.step();
+  const earth = runner.getLayerTransform(1);
+  const moon = runner.getLayerTransform(2);
+  assert.ok(Math.abs(moon.dx - earth.dx + 8) < 1e-9);
+  assert.ok(Math.abs(moon.dy - earth.dy + 4) < 1e-9);
+  assert.equal(runner.getLayerTransform(3), null);
+});
+
+test("SwfVisualizations createBeamsRunner sweeps within bounds and bounces", () => {
+  const runner = SwfVisualizations.createBeamsRunner(64, 5, () => 0.5);
+  assert.equal(runner.getLayerTransform(0), null);
+  assert.equal(runner.getLayerTransform(1), null);
+  assert.equal(runner.getLayerTransform(4), null);
+  let turns = 0;
+  let lastDx = 0;
+  let prevDiff = 0;
+  for (let i = 0; i < 150; i++) {
+    runner.step();
+    const b0 = runner.getLayerTransform(2);
+    const b1 = runner.getLayerTransform(3);
+    assert.ok(Math.abs(b0.dx) <= 33 && Math.abs(b0.dy) <= 33);
+    assert.ok(Math.abs(b1.dx) <= 33 && Math.abs(b1.dy) <= 33);
+    const diff = b0.dx - lastDx;
+    if (i > 1 && Math.sign(diff) !== Math.sign(prevDiff) && prevDiff !== 0) turns++;
+    prevDiff = diff;
+    lastDx = b0.dx;
+  }
+  assert.ok(turns >= 3, `expected >=3 direction reversals, got ${turns}`);
+});
+
+test("SwfVisualizations createActionController builds valid queues for wheel, bottle, randomizer, and dice", () => {
+  const rng = () => 0;
+  const wheelStates = Array.from({ length: 33 }, (_, i) => i);
+  const wheelCtrl = SwfVisualizations.createActionController("furniture_habbowheel", "", wheelStates, rng);
+  const wSeq = wheelCtrl.buildSequence(2);
+  assert.equal(wSeq[0].state, 31);
+  assert.equal(wSeq[wSeq.length - 1].final, true);
+  assert.equal(wSeq[wSeq.length - 1].state, 1);
+
+  const bottleStates = [-1, 0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 20];
+  const bottleCtrl = SwfVisualizations.createActionController("furniture_bottle", "furniture_dice", bottleStates, rng);
+  const bSeq = bottleCtrl.buildSequence(2);
+  assert.equal(bSeq[0].state, -1);
+  assert.equal(bSeq[bSeq.length - 1].state, 0);
+  assert.equal(bSeq[bSeq.length - 1].final, true);
+
+  const randStates = [0, 11, 12, 13, 14, 21, 22, 23, 24, 30, 31, 32];
+  const randCtrl = SwfVisualizations.createActionController("furniture_val_randomizer", "", randStates, rng);
+  const rSeq2 = randCtrl.buildSequence(2);
+  assert.equal(rSeq2[rSeq2.length - 1].state, 14);
+  const rSeq4 = randCtrl.buildSequence(4);
+  assert.equal(rSeq4[rSeq4.length - 1].state, 11);
+
+  const diceStates = [-1, 0, 1, 2, 3, 4, 5, 6, 100];
+  const diceCtrl = SwfVisualizations.createActionController("furniture_animated", "furniture_dice", diceStates, rng);
+  const dSeq = diceCtrl.buildSequence(2);
+  assert.equal(dSeq[0].state, -1);
+  assert.equal(dSeq[dSeq.length - 1].state, 1);
+  assert.equal(dSeq[dSeq.length - 1].final, true);
+});

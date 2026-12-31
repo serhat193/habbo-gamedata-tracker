@@ -21,6 +21,43 @@ window.SwfViewer = (() => {
   const MODEL_CACHE_LIMIT = 20;
   const FETCH_TIMEOUT_MS = 12000;
 
+  let vizModulePromise = null;
+  function loadVisualizationsModule() {
+    if (typeof window !== "undefined" && window.SwfVisualizations) {
+      return Promise.resolve(window.SwfVisualizations);
+    }
+    if (vizModulePromise) return vizModulePromise;
+    if (typeof document === "undefined") return Promise.resolve(null);
+    vizModulePromise = new Promise((resolve) => {
+      const s = document.createElement("script");
+      s.src = "swf-visualizations.js?v=1";
+      s.async = true;
+      s.onload = () => resolve(window.SwfVisualizations || null);
+      s.onerror = () => {
+        vizModulePromise = null;
+        resolve(null);
+      };
+      (document.head || document.documentElement).appendChild(s);
+    });
+    return vizModulePromise;
+  }
+
+  const VIZ_LAZY_TYPES = new Set([
+    "furniture_planet_system",
+    "furniture_party_beamer",
+    "furniture_habbowheel",
+    "furniture_bottle",
+    "furniture_val_randomizer",
+  ]);
+  function needsVisualizationsModule(model) {
+    if (!model) return false;
+    return Boolean(
+      (model.planets && model.planets.length) ||
+        VIZ_LAZY_TYPES.has(model.visType) ||
+        model.logicType === "furniture_dice"
+    );
+  }
+
   const textDecoder = new TextDecoder("utf-8");
 
   /* ------------------------------------------------------------------------
@@ -892,6 +929,39 @@ window.SwfViewer = (() => {
     const objEl = queryAll("object[visualization]")[0] || queryAll("object")[0];
     const visType = objEl ? (objEl.getAttribute("visualization") || "").trim() : "";
     const logicType = objEl ? (objEl.getAttribute("logic") || "").trim() : "";
+    const planets = [];
+    const psysEl = queryAll("planetsystem")[0] || null;
+    if (psysEl) {
+      const pObjs = directChildren(psysEl, "object");
+      const pNames = pObjs.map((el) => (el.getAttribute("name") || "").trim());
+      for (let pi = 0; pi < pObjs.length; pi++) {
+        const pEl = pObjs[pi];
+        const parentName = (pEl.getAttribute("parent") || "").trim();
+        let parentIdx = -1;
+        if (parentName) {
+          for (let j = 0; j < pi; j++) {
+            if (pNames[j] === parentName) {
+              parentIdx = j;
+              break;
+            }
+          }
+        }
+        const readF = (a1, a2) => {
+          const raw = pEl.hasAttribute(a1) ? pEl.getAttribute(a1) : pEl.getAttribute(a2);
+          const v = raw != null ? parseFloat(raw) : NaN;
+          return Number.isFinite(v) ? v : 0;
+        };
+        planets.push({
+          id: numAttr(pEl, "id", pi),
+          name: pNames[pi],
+          parent: parentIdx,
+          radius: readF("radius", "radius"),
+          arcSpeed: readF("arcspeed", "arcSpeed"),
+          arcOffset: readF("arcoffset", "arcOffset"),
+          height: readF("height", "height"),
+        });
+      }
+    }
     const isResolutionBadge =
       (visType === "furniture_achievement_resolution" ||
         visType === "furniture_badge_display") &&
@@ -1317,12 +1387,41 @@ window.SwfViewer = (() => {
             ? Math.min(600, layer.frames.length * layer.repeat * layer.loopCount)
             : layer.frames.length * layer.repeat;
         duration = Math.max(duration, layerDur);
+        let padLeft = 0;
+        let padRight = 0;
+        let padTop = 0;
+        let padBottom = 0;
+        if (planets.length && layer.index >= 0 && layer.index < planets.length) {
+          let cumH = 0;
+          let cumR = 0;
+          let cur = layer.index;
+          for (let guard = 0; cur >= 0 && guard < planets.length; guard++) {
+            const p = planets[cur];
+            cumH += Number(p.height) || 0;
+            cumR += Math.abs(Number(p.radius) || 0);
+            cur = p.parent;
+          }
+          const half = visSize / 2;
+          const shiftY = -cumH * half;
+          const rx = cumR * visSize;
+          const ry = cumR * half;
+          padLeft = rx;
+          padRight = rx;
+          padTop = Math.max(0, -shiftY) + ry;
+          padBottom = Math.max(0, shiftY) + ry;
+        } else if (visType === "furniture_party_beamer" && layer.index >= 2) {
+          const reach = visSize === 32 ? 15 : 31;
+          padLeft = reach;
+          padRight = reach;
+          padTop = reach;
+          padBottom = reach;
+        }
         for (const f of layer.frames) {
           if (!f) continue;
-          if (f.x < minX) minX = f.x;
-          if (f.y < minY) minY = f.y;
-          if (f.x + f.sprite.width > maxX) maxX = f.x + f.sprite.width;
-          if (f.y + f.sprite.height > maxY) maxY = f.y + f.sprite.height;
+          if (f.x - padLeft < minX) minX = f.x - padLeft;
+          if (f.y - padTop < minY) minY = f.y - padTop;
+          if (f.x + f.sprite.width + padRight > maxX) maxX = f.x + f.sprite.width + padRight;
+          if (f.y + f.sprite.height + padBottom > maxY) maxY = f.y + f.sprite.height + padBottom;
         }
       }
 
@@ -1363,6 +1462,7 @@ window.SwfViewer = (() => {
       layerTags,
       layerMeta,
       specialTags,
+      planets: planets.length ? planets : null,
       particleSystems: particleSystems && particleSystems.size ? particleSystems : null,
       particleSystemsBySize: particleSystemsBySize.size ? particleSystemsBySize : null,
       findTransition,
@@ -1420,7 +1520,8 @@ window.SwfViewer = (() => {
     unionBounds,
     pad = 2,
     particleRunner = null,
-    reuseCanvas = null
+    reuseCanvas = null,
+    vizRunner = null
   ) {
     const width = Math.max(1, Math.ceil(unionBounds.width) + pad * 2);
     const height = Math.max(1, Math.ceil(unionBounds.height) + pad * 2);
@@ -1438,9 +1539,28 @@ window.SwfViewer = (() => {
     const oy = -Math.floor(unionBounds.minY) + pad;
     ctx.translate(ox, oy);
 
+    let ordered = scene.layers;
+    let transforms = null;
+    if (vizRunner) {
+      transforms = new Array(scene.layers.length);
+      for (let i = 0; i < scene.layers.length; i++) {
+        transforms[i] = vizRunner.getLayerTransform(scene.layers[i].index);
+      }
+      if (vizRunner.hasDynamicZ) {
+        const items = scene.layers.map((layer, i) => ({
+          layer,
+          tr: transforms[i],
+          dz: layer.z + (transforms[i] ? transforms[i].dz : 0),
+        }));
+        items.sort((a, b) => a.dz - b.dz || a.layer.index - b.layer.index);
+        ordered = items.map((it) => it.layer);
+        transforms = items.map((it) => it.tr);
+      }
+    }
+
     let drewParticles = false;
-    for (let i = 0; i < scene.layers.length; i++) {
-      const layer = scene.layers[i];
+    for (let i = 0; i < ordered.length; i++) {
+      const layer = ordered[i];
       if (particleRunner) {
         if (layer.index === particleRunner.canvasId) {
           particleRunner.draw(ctx, layer.alpha, layer.compositeOp);
@@ -1454,13 +1574,14 @@ window.SwfViewer = (() => {
       const f = resolveLayerFrame(layer, frameIndex);
       if (!f) continue;
       const liftY = particleRunner ? particleRunner.getSpriteOffset(layer.index) : null;
+      const tr = transforms ? transforms[i] : null;
 
       ctx.save();
       ctx.globalAlpha = layer.alpha;
       ctx.globalCompositeOperation = layer.compositeOp || "source-over";
       ctx.translate(
-        f.x + (f.flipH ? f.sprite.width : 0),
-        f.y + (liftY != null ? liftY : 0) + (f.flipV ? f.sprite.height : 0)
+        f.x + (tr ? tr.dx : 0) + (f.flipH ? f.sprite.width : 0),
+        f.y + (tr ? tr.dy : 0) + (liftY != null ? liftY : 0) + (f.flipV ? f.sprite.height : 0)
       );
       ctx.scale(f.flipH ? -1 : 1, f.flipV ? -1 : 1);
       ctx.drawImage(f.sprite, 0, 0);
@@ -1473,8 +1594,8 @@ window.SwfViewer = (() => {
     return { canvas, ctx, width, height };
   }
 
-  function renderSceneCropped(scene, frameIndex, pad = 2, particleRunner = null) {
-    return renderSceneIntoBounds(scene, frameIndex, scene.bounds, pad, particleRunner);
+  function renderSceneCropped(scene, frameIndex, pad = 2, particleRunner = null, vizRunner = null) {
+    return renderSceneIntoBounds(scene, frameIndex, scene.bounds, pad, particleRunner, null, vizRunner);
   }
 
   /* ------------------------------------------------------------------------
@@ -1661,7 +1782,7 @@ window.SwfViewer = (() => {
     return { canvas: out, ctx: outCtx, width: cropW, height: cropH, cropX, cropY };
   }
 
-  async function copySceneFrame(scene, frameIndex = 0, particleRunner = null) {
+  async function copySceneFrame(scene, frameIndex = 0, particleRunner = null, vizRunner = null) {
     if (!scene) throw new Error("Kopyalanacak sahne yok.");
     if (
       typeof navigator === "undefined" ||
@@ -1675,6 +1796,7 @@ window.SwfViewer = (() => {
       animated: false,
       currentFrame: frameIndex,
       particleRunner,
+      vizRunner,
     });
     try {
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blobPromise })]);
@@ -1690,7 +1812,13 @@ window.SwfViewer = (() => {
     const currentFrame = Number(options.currentFrame) || 0;
 
     if (!animated) {
-      const raw = renderSceneCropped(scene, currentFrame, 2, options.particleRunner || null);
+      const raw = renderSceneCropped(
+        scene,
+        currentFrame,
+        2,
+        options.particleRunner || null,
+        options.vizRunner || null
+      );
       const { canvas, ctx, width, height } = trimCanvasTransparent(raw.canvas, 1);
       if (typeof canvas.toBlob === "function") {
         const blob = await new Promise((resolve) => {
@@ -2403,9 +2531,28 @@ window.SwfViewer = (() => {
     ctx.scale(totalScale, totalScale);
 
     const activePr = viewOpts && viewOpts.particleRunner ? viewOpts.particleRunner : null;
+    const activeVz = viewOpts && viewOpts.vizRunner ? viewOpts.vizRunner : null;
+    let ordered = scene.layers;
+    let transforms = null;
+    if (activeVz) {
+      transforms = new Array(scene.layers.length);
+      for (let i = 0; i < scene.layers.length; i++) {
+        transforms[i] = activeVz.getLayerTransform(scene.layers[i].index);
+      }
+      if (activeVz.hasDynamicZ) {
+        const items = scene.layers.map((layer, i) => ({
+          layer,
+          tr: transforms[i],
+          dz: layer.z + (transforms[i] ? transforms[i].dz : 0),
+        }));
+        items.sort((a, b) => a.dz - b.dz || a.layer.index - b.layer.index);
+        ordered = items.map((it) => it.layer);
+        transforms = items.map((it) => it.tr);
+      }
+    }
     let drewParticles = false;
-    for (let i = 0; i < scene.layers.length; i++) {
-      const layer = scene.layers[i];
+    for (let i = 0; i < ordered.length; i++) {
+      const layer = ordered[i];
       if (activePr) {
         if (layer.index === activePr.canvasId) {
           activePr.draw(ctx, layer.alpha, layer.compositeOp);
@@ -2419,13 +2566,14 @@ window.SwfViewer = (() => {
       const f = resolveLayerFrame(layer, frameIndex);
       if (!f) continue;
       const liftY = activePr ? activePr.getSpriteOffset(layer.index) : null;
+      const tr = transforms ? transforms[i] : null;
 
       ctx.save();
       ctx.globalAlpha = layer.alpha;
       ctx.globalCompositeOperation = layer.compositeOp || "source-over";
       ctx.translate(
-        f.x + (f.flipH ? f.sprite.width : 0),
-        f.y + (liftY != null ? liftY : 0) + (f.flipV ? f.sprite.height : 0)
+        f.x + (tr ? tr.dx : 0) + (f.flipH ? f.sprite.width : 0),
+        f.y + (tr ? tr.dy : 0) + (liftY != null ? liftY : 0) + (f.flipV ? f.sprite.height : 0)
       );
       ctx.scale(f.flipH ? -1 : 1, f.flipV ? -1 : 1);
       ctx.drawImage(f.sprite, 0, 0);
@@ -2807,6 +2955,7 @@ window.SwfViewer = (() => {
       stateBtn,
       statesWrap,
       transBadge,
+      actionBtn,
       animBtn,
       shadowBtn,
       zoomWrap,
@@ -2906,6 +3055,10 @@ window.SwfViewer = (() => {
       }
       if (rotateBtn) rotateBtn.onclick = null;
       if (stateBtn) stateBtn.onclick = null;
+      if (actionBtn) {
+        actionBtn.onclick = null;
+        actionBtn.hidden = true;
+      }
       if (animBtn) animBtn.onclick = null;
       if (shadowBtn) shadowBtn.onclick = null;
       if (copyBtn) copyBtn.onclick = null;
@@ -2943,6 +3096,10 @@ window.SwfViewer = (() => {
     (async () => {
       try {
         const model = await fetchSwfModel(item, { priority: "high", signal: ac.signal });
+        if (destroyed) return;
+        const vizMod = needsVisualizationsModule(model)
+          ? await loadVisualizationsModule()
+          : null;
         if (destroyed) return;
 
         const directions = model.directions;
@@ -2987,6 +3144,11 @@ window.SwfViewer = (() => {
         let scene = null;
         let particleRunner = null;
         let particleConfig = null;
+        let vizRunner = null;
+        let actionCtrl = null;
+        let actionQueue = null;
+        let actionStepFrames = 0;
+        let actionStepTarget = 0;
         let syncLayerRows = null;
         let syncInfoPane = null;
         let updateInfoFrameOnly = null;
@@ -3409,6 +3571,7 @@ window.SwfViewer = (() => {
               panY,
               anchorBounds: dirBounds,
               particleRunner,
+              vizRunner,
             }
           );
           if (result && result.scale) lastScale = result.scale;
@@ -3430,12 +3593,57 @@ window.SwfViewer = (() => {
               for (let s = 0; s < delta; s++) particleRunner.step();
               frame = (frame + delta) % Math.max(1, scene.duration);
             }
+          } else if (vizRunner) {
+            if (delta > 0) {
+              for (let s = 0; s < delta; s++) vizRunner.step();
+              frame = (frame + delta) % Math.max(1, scene.duration);
+            }
           } else {
             const total = Math.max(1, scene.duration);
             frame = ((frame + delta) % total + total) % total;
           }
           updateControls();
           drawCurrent();
+        }
+
+        function cancelActionQueue() {
+          actionQueue = null;
+          actionStepFrames = 0;
+          actionStepTarget = 0;
+        }
+
+        function applyActionStep(step) {
+          if (!step) {
+            cancelActionQueue();
+            return;
+          }
+          const idx = visibleStates.indexOf(step.state);
+          if (idx < 0) {
+            advanceActionQueue();
+            return;
+          }
+          stateIdx = idx;
+          activeTransition = null;
+          rebuildScene(!step.final);
+          if (step.final) {
+            cancelActionQueue();
+          } else {
+            actionStepFrames = 0;
+            actionStepTarget = Math.max(step.minFrames || 1, scene ? scene.duration : 1);
+            playing = true;
+            if (scene) scene.hasAnimation = true;
+            updateControls();
+            startLoop();
+          }
+        }
+
+        function advanceActionQueue() {
+          if (!actionQueue || !actionQueue.length) {
+            cancelActionQueue();
+            return;
+          }
+          const next = actionQueue.shift();
+          applyActionStep(next);
         }
 
         function startLoop() {
@@ -3448,7 +3656,11 @@ window.SwfViewer = (() => {
               rafId = 0;
               return;
             }
-            const baseStepMs = particleRunner ? PS_UPDATE_INTERVAL_MS : 1000 / ANIMATION_FPS;
+            const baseStepMs = particleRunner
+              ? PS_UPDATE_INTERVAL_MS
+              : vizRunner && vizRunner.stepMs
+                ? vizRunner.stepMs
+                : 1000 / ANIMATION_FPS;
             const stepMs = baseStepMs / Math.max(0.25, playbackSpeed);
             const delta = Math.max(0, Math.min(250, now - lastTick));
             lastTick = now;
@@ -3462,9 +3674,19 @@ window.SwfViewer = (() => {
                 rebuildScene(true);
                 return;
               }
-              frame = (frame + steps) % scene.duration;
+              frame = (frame + steps) % Math.max(1, scene.duration);
               if (particleRunner) {
                 for (let s = 0; s < steps; s++) particleRunner.step();
+              }
+              if (vizRunner) {
+                for (let s = 0; s < steps; s++) vizRunner.step();
+              }
+              if (actionQueue) {
+                actionStepFrames += steps;
+                if (actionStepFrames >= actionStepTarget) {
+                  advanceActionQueue();
+                  return;
+                }
               }
               drawCurrent();
               if (updateInfoFrameOnly) updateInfoFrameOnly();
@@ -3498,6 +3720,19 @@ window.SwfViewer = (() => {
             particleRunner = null;
             particleConfig = null;
           }
+          if (vizMod && model.planets && model.planets.length) {
+            vizRunner = vizMod.createPlanetRunner(model.planets, model.size || 64);
+            scene.hasAnimation = true;
+          } else if (
+            vizMod &&
+            model.visType === "furniture_party_beamer" &&
+            stateId !== 0
+          ) {
+            vizRunner = vizMod.createBeamsRunner(model.size || 64, scene.layers.length);
+            scene.hasAnimation = true;
+          } else {
+            vizRunner = null;
+          }
           if (activeTransition) {
             playing = scene.hasAnimation;
           } else if (autoPlayIfAnimated) {
@@ -3513,7 +3748,37 @@ window.SwfViewer = (() => {
           return true;
         }
 
+        function syncActionButton() {
+          if (!actionBtn) return;
+          if (vizMod && typeof vizMod.createActionController === "function") {
+            actionCtrl = vizMod.createActionController(
+              model.visType,
+              model.logicType,
+              visibleStates
+            );
+          } else {
+            actionCtrl = null;
+          }
+          if (actionCtrl) {
+            actionBtn.textContent = actionCtrl.label;
+            actionBtn.hidden = false;
+            actionBtn.disabled = false;
+            actionBtn.onclick = () => {
+              if (destroyed || !actionCtrl) return;
+              const seq = actionCtrl.buildSequence(directions[dirIdx]);
+              if (!seq || !seq.length) return;
+              actionQueue = seq.slice();
+              advanceActionQueue();
+            };
+          } else {
+            actionBtn.hidden = true;
+            actionBtn.disabled = true;
+            actionBtn.onclick = null;
+          }
+        }
+
         function switchToState(nextIdx, opts = {}) {
+          cancelActionQueue();
           const allowSame = Boolean(opts && opts.allowSame);
           if (nextIdx === stateIdx && !activeTransition && !allowSame) return;
           const fromState = visibleStates[stateIdx];
@@ -3706,6 +3971,7 @@ window.SwfViewer = (() => {
           dirIdx = (startDirIdx + attempt) % directions.length;
           if (refreshVisibleStates(null)) {
             buildStatePill();
+            syncActionButton();
             if (rebuildScene(true)) {
               initialized = true;
               break;
@@ -4477,11 +4743,13 @@ window.SwfViewer = (() => {
         if (rotateBtn) {
           rotateBtn.onclick = () => {
             if (directions.length < 2) return;
+            cancelActionQueue();
             const prevState = visibleStates[stateIdx];
             activeTransition = null;
             dirIdx = (dirIdx + 1) % directions.length;
             refreshVisibleStates(prevState);
             buildStatePill();
+            syncActionButton();
             rebuildScene(false);
           };
         }
@@ -4529,7 +4797,7 @@ window.SwfViewer = (() => {
         async function doCopy() {
           if (!scene || destroyed) return;
           try {
-            await copySceneFrame(scene, frame, particleRunner);
+            await copySceneFrame(scene, frame, particleRunner, vizRunner);
             if (destroyed) return;
             setCopyIcon(true);
             try {
@@ -4562,6 +4830,7 @@ window.SwfViewer = (() => {
                 currentFrame: frame,
                 particleRunner,
                 particleConfig,
+                vizRunner,
               }),
             suffix
           );

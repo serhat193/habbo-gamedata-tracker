@@ -134,6 +134,7 @@ syncThemeFromParent();
 window.addEventListener("pagehide",()=>{activeSwf?.destroy();activeSwf=null;try{if(!parent?.document?.getElementById("detail")?.open)parent?.document?.getElementById("detailIcon")?.replaceChildren()}catch{}});
 
 window.showItem=(item,h,current)=>{
+  exitMannequinMode();
   activeSwf?.destroy();
   activeSwf=null;
   lastHotel=h||"TR";
@@ -152,6 +153,7 @@ window.showItem=(item,h,current)=>{
   const swfCanvas=$("swfCanvas");
   const swfStates=$("swfStates");
   const swfTransBadge=$("swfTransBadge");
+  const swfActionBtn=$("swfActionBtn");
   const swfShadow=$("swfShadow");
   const swfZoom=$("swfZoom");
   const swfDlMenu=$("swfDlMenu");
@@ -184,6 +186,7 @@ window.showItem=(item,h,current)=>{
   }
   if(swfMeta){swfMeta.textContent="Yükleniyor…";swfMeta.hidden=false}
   if(swfTransBadge)swfTransBadge.hidden=true;
+  if(swfActionBtn){swfActionBtn.hidden=true;swfActionBtn.disabled=true}
   if(swfDlMenu)swfDlMenu.hidden=true;
   if(swfMenu)swfMenu.hidden=true;
   if($("swfExtraBtn"))$("swfExtraBtn").hidden=true;
@@ -199,6 +202,7 @@ window.showItem=(item,h,current)=>{
   function showFallback(){
     if(swfCanvas)swfCanvas.hidden=true;
     if(swfTransBadge)swfTransBadge.hidden=true;
+    if(swfActionBtn){swfActionBtn.hidden=true;swfActionBtn.disabled=true}
     if(swfDlMenu)swfDlMenu.hidden=true;
     if(swfMeta)swfMeta.hidden=true;
     if(swfMenu)swfMenu.hidden=true;
@@ -232,6 +236,7 @@ window.showItem=(item,h,current)=>{
         rotateBtn:$("swfRotate"),
         statesWrap:swfStates,
         transBadge:swfTransBadge,
+        actionBtn:swfActionBtn,
         animBtn:$("swfAnim"),
         shadowBtn:swfShadow,
         zoomWrap:swfZoom,
@@ -512,9 +517,140 @@ function getAvatarData(hotel){
   return p;
 }
 
+let mannequinModPromise=null;
+let activeMannequin=null;
+let mqSavedState=null;
+let mqCopyTimer=0;
+function loadMannequinPreview(){
+  if(window.MannequinPreview)return Promise.resolve(window.MannequinPreview);
+  if(mannequinModPromise)return mannequinModPromise;
+  mannequinModPromise=new Promise(resolve=>{
+    const s=document.createElement("script");
+    s.src="mannequin-preview.js?v=12";
+    s.async=true;
+    s.onload=()=>resolve(window.MannequinPreview||null);
+    s.onerror=()=>{mannequinModPromise=null;resolve(null)};
+    (document.head||document.documentElement).appendChild(s);
+  });
+  return mannequinModPromise;
+}
+
+function exitMannequinMode(){
+  if(mqCopyTimer){clearTimeout(mqCopyTimer);mqCopyTimer=0}
+  if(activeMannequin){activeMannequin.destroy();activeMannequin=null}
+  const mqCanvas=$("mqCanvas");
+  if(mqCanvas)mqCanvas.hidden=true;
+  for(const el of document.querySelectorAll(".cloth-card.is-mq-active")){
+    el.classList.remove("is-mq-active");
+  }
+  const stage=$("stage");
+  if(stage)stage.classList.remove("is-mannequin");
+  if(!mqSavedState)return;
+  const s=mqSavedState;
+  mqSavedState=null;
+  for(const [id,info] of Object.entries(s.vis)){
+    const el=$(id);
+    if(el)el.hidden=info.hidden;
+  }
+  for(const [id,disabled] of Object.entries(s.dis)){
+    const el=$(id);
+    if(el)el.disabled=disabled;
+  }
+  const swfStates=$("swfStates");
+  if(swfStates){
+    for(const el of swfStates.querySelectorAll("button,select")){
+      const prev=s.stateDis.get(el);
+      if(prev!==undefined)el.disabled=prev;
+    }
+  }
+  const copyBtn=$("swfCopy"),dlBtn=$("swfDownload"),animBtn=$("swfAnim");
+  if(copyBtn){copyBtn.onclick=s.copyClick;if(s.copyHtml!=null)copyBtn.innerHTML=s.copyHtml}
+  if(dlBtn){
+    dlBtn.onclick=s.dlClick;
+    if(s.dlHtml!=null)dlBtn.innerHTML=s.dlHtml;
+    if(s.dlTitle!=null)dlBtn.title=s.dlTitle;
+    if(s.dlAria!=null)dlBtn.setAttribute("aria-label",s.dlAria);
+  }
+  if(animBtn){
+    animBtn.onclick=s.animClick;
+    if(s.animHtml!=null)animBtn.innerHTML=s.animHtml;
+    if(s.animPressed!=null)animBtn.setAttribute("aria-pressed",s.animPressed);
+  }
+  const meta=$("swfMeta");
+  if(meta){meta.textContent=s.metaText;meta.hidden=s.metaHidden}
+}
+
+function enterMannequinMode(){
+  if(!mqSavedState){
+    const visIds=["swfCanvas","picture","swfZoom","swfExtraBtn","swfExtraPanel","swfDlMenu","swfMenu","swfTransBadge","swfActionBtn"];
+    const disIds=["swfRotate","swfAnim","swfShadow","swfCopy","swfDownload"];
+    const vis={};
+    for(const id of visIds){const el=$(id);if(el)vis[id]={hidden:el.hidden}}
+    const dis={};
+    for(const id of disIds){const el=$(id);if(el)dis[id]=el.disabled}
+    const stateDis=new Map();
+    const swfStates=$("swfStates");
+    if(swfStates){
+      for(const el of swfStates.querySelectorAll("button,select")){
+        stateDis.set(el,el.disabled);
+        el.disabled=true;
+      }
+    }
+    const copyBtn=$("swfCopy"),dlBtn=$("swfDownload"),animBtn=$("swfAnim"),meta=$("swfMeta");
+    mqSavedState={
+      vis,dis,stateDis,
+      copyClick:copyBtn?copyBtn.onclick:null,
+      copyHtml:copyBtn?copyBtn.innerHTML:null,
+      dlClick:dlBtn?dlBtn.onclick:null,
+      dlHtml:dlBtn?dlBtn.innerHTML:null,
+      dlTitle:dlBtn?dlBtn.title:null,
+      dlAria:dlBtn?dlBtn.getAttribute("aria-label"):null,
+      animClick:animBtn?animBtn.onclick:null,
+      animHtml:animBtn?animBtn.innerHTML:null,
+      animPressed:animBtn?animBtn.getAttribute("aria-pressed"):null,
+      metaText:meta?meta.textContent:"",
+      metaHidden:meta?meta.hidden:true
+    };
+  }
+  for(const id of ["swfCanvas","picture","swfZoom","swfExtraBtn","swfExtraPanel","swfDlMenu","swfMenu","swfTransBadge","swfActionBtn"]){
+    const el=$(id);if(el)el.hidden=true;
+  }
+  for(const id of ["swfRotate","swfAnim","swfShadow"]){
+    const el=$(id);if(el)el.disabled=true;
+  }
+  const stage=$("stage"),mqCanvas=$("mqCanvas");
+  if(stage)stage.classList.add("is-mannequin");
+  if(mqCanvas)mqCanvas.hidden=false;
+  const copyBtn=$("swfCopy"),dlBtn=$("swfDownload"),animBtn=$("swfAnim");
+  if(animBtn){
+    animBtn.onclick=()=>{activeMannequin?.togglePlay?.()};
+  }
+  if(copyBtn){
+    copyBtn.disabled=true;
+    copyBtn.onclick=async()=>{
+      if(!activeMannequin)return;
+      const ok=await activeMannequin.copyPng();
+      if(!ok)return;
+      try{parent?.toast?.("Görsel kopyalandı")}catch{}
+      const prev=copyBtn.innerHTML;
+      copyBtn.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
+      if(mqCopyTimer)clearTimeout(mqCopyTimer);
+      mqCopyTimer=setTimeout(()=>{
+        mqCopyTimer=0;
+        if(mqSavedState&&copyBtn)copyBtn.innerHTML=prev;
+      },1200);
+    };
+  }
+  if(dlBtn){
+    dlBtn.disabled=true;
+    dlBtn.onclick=()=>{activeMannequin?.downloadPng()};
+  }
+}
+
 async function renderClothingStrip(item,hotel){
   const box=$("clothingStrip");
   if(!box)return;
+  exitMannequinMode();
   const token=++clothingToken;
   if(String(item?.specialtype)!=="23"){
     lastClothingParams="";
@@ -536,7 +672,7 @@ async function renderClothingStrip(item,hotel){
     return;
   }
   try{
-    const {setMap}=await getAvatarData(hotel);
+    const {data,setMap}=await getAvatarData(hotel);
     if(token!==clothingToken)return;
     const hits=[];
     for(const id of ids){
@@ -555,6 +691,75 @@ async function renderClothingStrip(item,hotel){
     title.textContent=`İçerdiği kıyafetler (${hits.length})`;
     head.append(title);
 
+    const actions=document.createElement("div");
+    actions.className="cloth-actions";
+
+    const mqHost=document.createElement("div");
+    mqHost.className="mq-host";
+    mqHost.hidden=true;
+
+    const mqBtn=document.createElement("button");
+    mqBtn.type="button";
+    mqBtn.className="cloth-mq-btn";
+    mqBtn.textContent="Mankenle Önizle";
+    mqBtn.setAttribute("aria-expanded","false");
+    mqBtn.onclick=async()=>{
+      if(!mqHost.hidden){
+        mqHost.hidden=true;
+        mqBtn.setAttribute("aria-expanded","false");
+        mqHost.replaceChildren();
+        exitMannequinMode();
+        return;
+      }
+      mqHost.hidden=false;
+      mqBtn.setAttribute("aria-expanded","true");
+      const mod=await loadMannequinPreview();
+      if(token!==clothingToken||mqHost.hidden)return;
+      if(!mod){mqHost.textContent="Manken önizleme yüklenemedi.";return}
+      if(activeMannequin){activeMannequin.destroy();activeMannequin=null}
+      enterMannequinMode();
+      const meta=$("swfMeta");
+      activeMannequin=mod.mount(mqHost,{
+        item,
+        hotel,
+        hits,
+        avatarData:data,
+        stageCanvas:$("mqCanvas"),
+        getEngine:()=>getAvatarEngine(hotel),
+        onStatus:txt=>{if(meta){meta.textContent=txt;meta.hidden=false}},
+        onReady:ready=>{
+          const c=$("swfCopy"),d=$("swfDownload");
+          if(c)c.disabled=!ready;
+          if(d)d.disabled=!ready;
+        },
+        onAnimChange:(hasAnim,isPlaying)=>{
+          const a=$("swfAnim"),d=$("swfDownload");
+          const animMode=Boolean(hasAnim&&isPlaying);
+          if(a){
+            a.disabled=!hasAnim;
+            a.setAttribute("aria-pressed",String(animMode));
+            a.title=animMode?"Durdur":"Oynat";
+            a.innerHTML=animMode
+              ?'<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>'
+              :'<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M7 5v14l11-7z"/></svg>';
+          }
+          if(d){
+            const span=d.querySelector("span");
+            if(span)span.textContent=animMode?"APNG":"PNG";
+            const lbl=animMode?"Animasyonlu PNG (APNG) indir":"PNG indir";
+            d.title=lbl;
+            d.setAttribute("aria-label",lbl);
+          }
+        },
+        onSelectChange:activeIds=>{
+          for(const el of strip.children){
+            el.classList.toggle("is-mq-active",activeIds.has(el.dataset.setId));
+          }
+        }
+      });
+    };
+    actions.append(mqBtn);
+
     const distinctCats=new Map();
     for(const h of hits)if(!distinctCats.has(h.cat))distinctCats.set(h.cat,h.id);
     if(distinctCats.size>1){
@@ -564,8 +769,9 @@ async function renderClothingStrip(item,hotel){
       allLink.target="_top";
       allLink.href="avatar.html?hotel="+encodeURIComponent(hotel)+"&wear="+encodeURIComponent(allWear);
       allLink.textContent="Hepsini dene ↗";
-      head.append(allLink);
+      actions.append(allLink);
     }
+    head.append(actions);
 
     const strip=document.createElement("div");
     strip.className="cloth-strip";
@@ -577,9 +783,16 @@ async function renderClothingStrip(item,hotel){
     for(const h of hits){
       const a=document.createElement("a");
       a.className="cloth-card";
+      a.dataset.setId=String(h.id);
       a.target="_top";
       a.href="avatar.html?hotel="+encodeURIComponent(hotel)+"&wear="+encodeURIComponent(h.cat+"-"+h.id);
       a.title="Avatar Editörü'nde dene";
+      a.addEventListener("click",e=>{
+        if(activeMannequin&&typeof activeMannequin.selectHit==="function"){
+          e.preventDefault();
+          activeMannequin.selectHit(h);
+        }
+      });
       const cv=document.createElement("canvas");
       cv.width=56;cv.height=56;
       cv.dataset.ready="0";
@@ -625,7 +838,7 @@ async function renderClothingStrip(item,hotel){
       strip.append(a);
       drawClothingThumb(cv,h.cat,h.id,h.palette).then(ok=>{if(ok)cv.dataset.ready="1"});
     }
-    box.replaceChildren(head,strip);
+    box.replaceChildren(head,mqHost,strip);
     box.hidden=false;
   }catch{
     if(token===clothingToken){box.hidden=true;box.replaceChildren()}

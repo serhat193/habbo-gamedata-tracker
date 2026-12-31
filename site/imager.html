@@ -79,13 +79,43 @@ body{background:var(--bg);color:var(--text)}
 .ep-layer-hint{flex:none;font:500 10px/1 "Segoe UI",sans-serif;color:var(--soft);background:var(--track);border-radius:4px;padding:2px 4px}
 #clothingStrip{padding:10px 20px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 35%,var(--surface))}
 #clothingStrip[hidden]{display:none!important}
-.cloth-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+.cloth-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap}
 .cloth-title{font:600 12px/1.2 "Segoe UI",sans-serif;color:var(--soft)}
+.cloth-actions{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cloth-mq-btn{appearance:none;background:var(--surface);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:7px;min-height:0;padding:5px 10px;font:600 11.5px/1.2 "Segoe UI",sans-serif;cursor:pointer;transition:background .15s,border-color .15s}
+.cloth-mq-btn:hover,.cloth-mq-btn[aria-expanded="true"]{background:color-mix(in srgb,var(--accent) 12%,var(--surface));border-color:var(--accent)}
+.mq-host{margin-bottom:10px}
+.mq-host[hidden]{display:none!important}
+.mq-panel{display:flex;flex-direction:column;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.mq-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mq-row{display:flex;align-items:center;gap:8px;min-width:0}
+.mq-row-col{flex-direction:column;align-items:stretch;gap:5px}
+.mq-label-line{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mq-label{flex:none;font:600 11.5px/1.2 "Segoe UI",sans-serif;color:var(--soft)}
+.mq-hex{font:500 10.5px/1.2 Consolas,"Cascadia Mono",monospace;color:var(--soft)}
+.mq-select{min-width:150px;height:30px;min-height:0;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text);font:500 12px/1 "Segoe UI",sans-serif;cursor:pointer}
+.mq-seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--bg)}
+.mq-seg button{appearance:none;border:0;background:transparent;color:var(--soft);min-height:0;padding:5px 12px;font:600 11.5px/1.2 "Segoe UI",sans-serif;cursor:pointer}
+.mq-seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.mq-nudge{display:inline-flex;align-items:center;gap:3px}
+.mq-nudge button{appearance:none;width:26px;height:26px;min-width:26px;min-height:0;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font-size:11px;line-height:1;cursor:pointer;transition:border-color .15s,background .15s}
+.mq-nudge button:hover:not(:disabled){border-color:var(--accent);background:var(--track)}
+.mq-nudge button:disabled{opacity:.4;cursor:default}
+.mq-colors{display:flex;flex-direction:column;gap:9px}
+.mq-swatches{display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;padding:2px}
+.mq-swatch{appearance:none;flex:0 0 16px;width:16px;height:16px;min-width:16px;min-height:16px;padding:0;border:1px solid #0004;border-radius:4px;cursor:pointer;transition:transform .1s}
+.mq-swatch:hover{transform:scale(1.15)}
+.mq-swatch.is-active{outline:2px solid var(--accent);outline-offset:1px}
+.mq-swatch.is-hc{box-shadow:inset 0 0 0 1px #ffd45a99}
+#stage.is-mannequin{display:flex;align-items:center;justify-content:center}
+#mqCanvas{position:static;inset:auto;flex:none;image-rendering:pixelated;max-width:calc(100% - 24px);max-height:calc(100% - 24px);display:block}
+#mqCanvas[hidden]{display:none!important}
 .cloth-all{font:600 11.5px/1 "Segoe UI",sans-serif;color:var(--accent);text-decoration:none;white-space:nowrap}
 .cloth-all:hover{text-decoration:underline}
 .cloth-strip{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--soft) 38%,transparent) transparent;padding-bottom:4px}
 .cloth-card{flex:0 0 98px;width:98px;height:98px;max-width:98px;min-width:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 5px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);text-decoration:none;text-align:center;transition:border-color .15s,background .15s}
 .cloth-card:hover,.cloth-card:focus-visible{background:var(--track);border-color:var(--accent);outline:none}
+.cloth-card.is-mq-active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
 .cloth-card canvas{position:static;inset:auto;width:56px;height:56px;display:block;flex:none;image-rendering:pixelated;border-radius:6px;background:transparent}
 .cloth-meta{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;min-width:0}
 .cloth-cat{font:600 10.5px/1.15 "Segoe UI",sans-serif;color:var(--text);width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -109,6 +139,9 @@ body{background:var(--bg);color:var(--text)}
 .rel-card span{display:block;width:100%;max-width:100%;font:500 11px/1.25 "Segoe UI",sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #swfTransBadge{display:inline-flex;align-items:center;font-size:13px;font-weight:700;color:var(--accent);padding:0 4px;user-select:none;cursor:pointer}
 #swfTransBadge[hidden]{display:none!important}
+#swfControls .swf-action-btn{flex:none;white-space:nowrap;font-weight:600;color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+#swfControls .swf-action-btn:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 12%,var(--bg));border-color:var(--accent)}
+#swfControls .swf-action-btn[hidden]{display:none!important}
 #swfControls{display:flex;align-items:center;gap:8px;padding:10px 14px;height:57px;box-sizing:border-box;background:var(--surface);border-bottom:1px solid var(--line);flex-wrap:nowrap}
 .ctrl-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
 #swfDlWrap{position:relative;display:inline-flex}
@@ -192,6 +225,7 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
   #swfStates{grid-row:2;grid-column:1/-1;height:32px;min-height:32px;padding:2px}
   #swfStates:has(+ #swfTransBadge:not([hidden])){grid-column:1/5}
   #swfTransBadge{grid-row:2;grid-column:5;justify-content:center;height:32px;font-size:14px}
+  #swfControls .swf-action-btn{grid-row:3;grid-column:1/-1;width:100%;height:32px;min-height:0}
   #swfControls #swfStates button{height:26px;min-height:0;flex:1;min-width:0;padding:0 2px;font-size:11.5px}
   #swfControls #swfStates .state-step{flex:0 0 30px;height:26px;min-height:0}
   .state-select-wrap{flex:1;min-width:0}
@@ -209,8 +243,8 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
 }
 </style>
 <main>
-<div id="stage" class="iso-fallback"><span id="swfMeta" hidden></span><button type="button" id="swfExtraBtn" class="stage-extra-btn" hidden aria-label="Özel katman ayarları" title="Özel katman ayarları" aria-expanded="false" aria-controls="swfExtraPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg></button><div id="swfExtraPanel" class="stage-extra-panel" hidden></div><canvas id="swfCanvas" hidden></canvas><div id="swfZoom" role="group" aria-label="Yakınlaştırma"><button type="button" data-zoom="fit" aria-pressed="true">Sığdır</button><button type="button" data-zoom="1" aria-pressed="false">1×</button><button type="button" data-zoom="2" aria-pressed="false">2×</button><button type="button" data-zoom="3" aria-pressed="false">3×</button><button type="button" data-zoom="4" aria-pressed="false">4×</button></div><div id="swfMenu" hidden role="menu"><button type="button" id="swfMenuCopy" role="menuitem">Görseli kopyala</button><button type="button" id="swfMenuDownload" role="menuitem">İndir (PNG)</button></div><div id="picture" hidden><span id="loading">Görsel yükleniyor…</span><img id="image" draggable="false" hidden></div></div>
-<div id="swfControls"><button type="button" id="swfRotate" class="icon-btn" data-icon-only="1" aria-label="Yön Döndür" title="Yön Döndür" disabled></button><div id="swfStates" class="state-pill" role="group" aria-label="Durum"></div><span id="swfTransBadge" hidden title="Geçiş animasyonlu (çift tıklayınca geçiş oynar)">⇄</span><div class="ctrl-right"><button type="button" id="swfAnim" class="icon-btn" data-icon-only="1" aria-label="Oynat" title="Oynat" disabled></button><button type="button" id="swfShadow" class="icon-btn" data-icon-only="1" aria-label="Gölgeyi gizle" title="Gölgeyi gizle" disabled></button><button type="button" id="swfCopy" class="icon-btn" data-icon-only="1" aria-label="Görseli kopyala" title="Görseli kopyala" disabled></button><div id="swfDlWrap"><div id="swfDlMenu" hidden role="menu"></div><button type="button" id="swfDownload" data-icon-label="1" aria-label="PNG indir" title="PNG indir" disabled></button></div></div></div>
+<div id="stage" class="iso-fallback"><span id="swfMeta" hidden></span><button type="button" id="swfExtraBtn" class="stage-extra-btn" hidden aria-label="Özel katman ayarları" title="Özel katman ayarları" aria-expanded="false" aria-controls="swfExtraPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg></button><div id="swfExtraPanel" class="stage-extra-panel" hidden></div><canvas id="swfCanvas" hidden></canvas><canvas id="mqCanvas" hidden></canvas><div id="swfZoom" role="group" aria-label="Yakınlaştırma"><button type="button" data-zoom="fit" aria-pressed="true">Sığdır</button><button type="button" data-zoom="1" aria-pressed="false">1×</button><button type="button" data-zoom="2" aria-pressed="false">2×</button><button type="button" data-zoom="3" aria-pressed="false">3×</button><button type="button" data-zoom="4" aria-pressed="false">4×</button></div><div id="swfMenu" hidden role="menu"><button type="button" id="swfMenuCopy" role="menuitem">Görseli kopyala</button><button type="button" id="swfMenuDownload" role="menuitem">İndir (PNG)</button></div><div id="picture" hidden><span id="loading">Görsel yükleniyor…</span><img id="image" draggable="false" hidden></div></div>
+<div id="swfControls"><button type="button" id="swfRotate" class="icon-btn" data-icon-only="1" aria-label="Yön Döndür" title="Yön Döndür" disabled></button><div id="swfStates" class="state-pill" role="group" aria-label="Durum"></div><span id="swfTransBadge" hidden title="Geçiş animasyonlu (çift tıklayınca geçiş oynar)">⇄</span><button type="button" id="swfActionBtn" class="swf-action-btn" hidden></button><div class="ctrl-right"><button type="button" id="swfAnim" class="icon-btn" data-icon-only="1" aria-label="Oynat" title="Oynat" disabled></button><button type="button" id="swfShadow" class="icon-btn" data-icon-only="1" aria-label="Gölgeyi gizle" title="Gölgeyi gizle" disabled></button><button type="button" id="swfCopy" class="icon-btn" data-icon-only="1" aria-label="Görseli kopyala" title="Görseli kopyala" disabled></button><div id="swfDlWrap"><div id="swfDlMenu" hidden role="menu"></div><button type="button" id="swfDownload" data-icon-label="1" aria-label="PNG indir" title="PNG indir" disabled></button></div></div></div>
 <div id="clothingStrip" hidden></div>
 <div id="props"></div>
 <div id="related" hidden></div>
@@ -218,8 +252,8 @@ footer{padding:12px 20px;color:var(--soft);font-size:12px;border-top:1px solid v
 <div id="clothPreview" class="cloth-preview" hidden><canvas width="112" height="112"></canvas></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
-<script src="swf-viewer.js?v=39"></script>
+<script src="swf-viewer.js?v=40"></script>
 <script src="clothing-thumb.js?v=1"></script>
-<script src="avatar-renderer.js?v=1"></script>
-<script src="imager.js?v=swf24"></script>
+<script src="avatar-renderer.js?v=8"></script>
+<script src="imager.js?v=swf37"></script>
 </html>

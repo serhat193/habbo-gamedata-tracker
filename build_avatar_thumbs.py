@@ -581,6 +581,173 @@ def load_existing_index():
         return empty
 
 
+def _analyze_alpha_mask(im):
+    """Return (cropped_im, opaque_px, colored_px, components_8, enclosed_holes_4) or None if empty."""
+    rgba = im.convert("RGBA")
+    bbox = rgba.getbbox()
+    if not bbox:
+        return None
+    cropped = rgba.crop(bbox)
+    w, h = cropped.size
+    raw = cropped.tobytes()
+    n = w * h
+    solid = [False] * n
+    opaque = 0
+    colored = 0
+    for i in range(n):
+        p = i * 4
+        if raw[p + 3] >= 128:
+            solid[i] = True
+            opaque += 1
+            if raw[p] > 10 or raw[p + 1] > 10 or raw[p + 2] > 10:
+                colored += 1
+
+    if opaque == 0:
+        return None
+
+    # Count 8-connected solid components (diagonal pixel-art strokes stay one piece).
+    seen = [False] * (w * h)
+    components = 0
+    for idx in range(w * h):
+        if not solid[idx] or seen[idx]:
+            continue
+        components += 1
+        seen[idx] = True
+        stack = [idx]
+        while stack:
+            cur = stack.pop()
+            cy, cx = divmod(cur, w)
+            for dy in (-1, 0, 1):
+                ny = cy + dy
+                if ny < 0 or ny >= h:
+                    continue
+                row = ny * w
+                for dx in (-1, 0, 1):
+                    if dx == 0 and dy == 0:
+                        continue
+                    nx = cx + dx
+                    if 0 <= nx < w:
+                        ni = row + nx
+                        if solid[ni] and not seen[ni]:
+                            seen[ni] = True
+                            stack.append(ni)
+
+    # Count enclosed transparent holes (4-connected regions not reaching the outer border).
+    outside = [False] * (w * h)
+    stack = []
+    for x in range(w):
+        top = x
+        bot = (h - 1) * w + x
+        if not solid[top] and not outside[top]:
+            outside[top] = True
+            stack.append(top)
+        if not solid[bot] and not outside[bot]:
+            outside[bot] = True
+            stack.append(bot)
+    for y in range(1, h - 1):
+        left = y * w
+        right = y * w + (w - 1)
+        if not solid[left] and not outside[left]:
+            outside[left] = True
+            stack.append(left)
+        if not solid[right] and not outside[right]:
+            outside[right] = True
+            stack.append(right)
+    while stack:
+        cur = stack.pop()
+        cy, cx = divmod(cur, w)
+        if cy > 0:
+            ni = cur - w
+            if not solid[ni] and not outside[ni]:
+                outside[ni] = True
+                stack.append(ni)
+        if cy + 1 < h:
+            ni = cur + w
+            if not solid[ni] and not outside[ni]:
+                outside[ni] = True
+                stack.append(ni)
+        if cx > 0:
+            ni = cur - 1
+            if not solid[ni] and not outside[ni]:
+                outside[ni] = True
+                stack.append(ni)
+        if cx + 1 < w:
+            ni = cur + 1
+            if not solid[ni] and not outside[ni]:
+                outside[ni] = True
+                stack.append(ni)
+
+    holes = sum(1 for i in range(w * h) if not solid[i] and not outside[i])
+    return (cropped, opaque, colored, components, holes)
+
+
+HI_DIR_OVERRIDES = {
+    48: ("crr", 5),
+}
+
+
+def _pick_best_handitem(lib, rid):
+    """Pick the cleanest, most colorful crr angle (ignoring black outlines, excluding dir=3)."""
+    override = HI_DIR_OVERRIDES.get(rid)
+    if override:
+        ov_act, ov_d = override
+        res = resolve_asset(lib, f"h_{ov_act}_ri_{rid}_{ov_d}_0")
+        if res:
+            im, _ox, _oy, fh, fv = res
+            if fh:
+                im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            if fv:
+                im = im.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            stats = _analyze_alpha_mask(im)
+            if stats:
+                return (stats[0], ov_act, ov_d, ov_act, ov_d)
+
+    candidates = []
+    for dirs in ((2, 1, 0, 4, 5, 7, 6), (3,)):
+        for act in ("crr", "drk"):
+            for d in dirs:
+                res = resolve_asset(lib, f"h_{act}_ri_{rid}_{d}_0")
+                if not res:
+                    continue
+                im, _ox, _oy, fh, fv = res
+                if fh:
+                    im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+                if fv:
+                    im = im.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+                stats = _analyze_alpha_mask(im)
+                if not stats:
+                    continue
+                cropped, opaque, colored, components, holes = stats
+                candidates.append((act, d, cropped, opaque, colored, components, holes))
+            if candidates:
+                break
+        if candidates:
+            break
+    if not candidates:
+        return None
+
+    default_act, default_d = candidates[0][0], candidates[0][1]
+    use_colored = max(c[4] for c in candidates) > 0
+    max_metric = max((c[4] if use_colored else c[3]) for c in candidates)
+    min_components = min(c[5] for c in candidates)
+
+    best = None
+    best_score = None
+    for cand in candidates:
+        act, d, _cropped, opaque, colored, components, holes = cand
+        metric = colored if use_colored else opaque
+        hole_penalty = holes * 4.0
+        comp_penalty = (components - min_components) * max(12.0, max_metric * 0.15)
+        dir_bonus = (0.03 * max_metric) if d == 2 else ((0.015 * max_metric) if d in (1, 0) else 0.0)
+        score = metric - hole_penalty - comp_penalty + dir_bonus
+        if best_score is None or score > best_score:
+            best_score = score
+            best = cand
+
+    best_act, best_d, best_cropped = best[0], best[1], best[2]
+    return (best_cropped, best_act, best_d, default_act, default_d)
+
+
 def build_handitems_atlas(client_url):
     """Download hh_human_item.swf and pack all ri handitem icons into one lossless WebP."""
     raw = fetch_bytes(f"{client_url}hh_human_item.swf", timeout=20)
@@ -595,26 +762,14 @@ def build_handitems_atlas(client_url):
     kept_ids = []
     big_ids = []
     cells = []
+    switched_count = 0
     for rid in sorted(ri_ids):
-        res = None
-        for act in ("crr", "drk"):
-            for d in (2, 3, 1, 0, 4, 5, 7):
-                res = resolve_asset(lib, f"h_{act}_ri_{rid}_{d}_0")
-                if res:
-                    break
-            if res:
-                break
-        if not res:
+        picked = _pick_best_handitem(lib, rid)
+        if not picked:
             continue
-        im, _ox, _oy, fh, fv = res
-        if fh:
-            im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-        if fv:
-            im = im.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-        bbox = im.getbbox()
-        if not bbox:
-            continue
-        cropped = im.crop(bbox)
+        cropped, best_act, best_d, default_act, default_d = picked
+        if (best_act, best_d) != (default_act, default_d):
+            switched_count += 1
         cw, ch_h = cropped.size
         if cw > 28 or ch_h > 28:
             big_ids.append(rid)
@@ -642,7 +797,7 @@ def build_handitems_atlas(client_url):
     out.save(tmp, format="WEBP", lossless=True, method=4)
     tmp.replace(HI_ATLAS_PATH)
     kb = HI_ATLAS_PATH.stat().st_size / 1024
-    print(f"built handitems.webp: {len(kept_ids)} items ({len(big_ids)} big >28px, {HI_COLS * HI_CELL}x{max(1, rows) * HI_CELL}), {kb:.1f} KB")
+    print(f"built handitems.webp: {len(kept_ids)} items ({len(big_ids)} big >28px, switched {switched_count} items to cleaner angle, {HI_COLS * HI_CELL}x{max(1, rows) * HI_CELL}), {kb:.1f} KB")
     return {"cell": HI_CELL, "cols": HI_COLS, "url": client_url, "ids": kept_ids, "big": big_ids}
 
 

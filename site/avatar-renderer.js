@@ -1049,6 +1049,7 @@ window.AvatarRenderer = (() => {
       const scale = Math.max(1, Math.min(4, Math.round(Number(cfg.scale) || 1)));
       const dance = Number(cfg.dance) || 0;
       const effect = Number(cfg.effect) || 0;
+      const mannequin = cfg && cfg.mannequin && cfg.mannequin.layers ? cfg.mannequin : null;
       const isLay = action === "lay";
       const isSit = action === "sit";
 
@@ -1263,8 +1264,8 @@ window.AvatarRenderer = (() => {
       const extraTop = hasFx ? Math.max(0, -avatarShiftY + 12) : 0;
       const extraBottom = hasFx ? Math.max(0, avatarShiftY) : 0;
       const extraSide = hasFx ? Math.max(0, Math.abs(avatarShiftX)) : 0;
-      const BASE_W = isLay ? 160 : hasFx ? 144 + extraSide * 2 : 96;
-      const BASE_H = hasFx ? 160 + extraTop + extraBottom : 128;
+      const BASE_W = isLay ? 160 : hasFx ? 144 + extraSide * 2 : mannequin ? 112 : 96;
+      const BASE_H = hasFx ? 160 + extraTop + extraBottom : mannequin ? 156 : 128;
       const padX = isLay ? 64 : (BASE_W - HABBO_W) / 2;
       const originX = padX + HABBO_W / 2;
       const originY = hasFx ? 128 + extraTop : 112;
@@ -1290,6 +1291,11 @@ window.AvatarRenderer = (() => {
       const byType = new Map();
       for (const ap of activeParts) {
         if (headOnly && !HEAD_TYPES.has(ap.type)) continue;
+        if (mannequin) {
+          const keepSkinBody = Boolean(mannequin.allowBodySkin && ap.setType === "hd");
+          if (!keepSkinBody && (ap.type === "bd" || ap.type === "lh" || ap.type === "rh")) continue;
+          if (ap.type === "hd" && ap.setType !== "hd") continue;
+        }
         if (!ap.fxLib && fxHiddenTypes.has(ap.type)) continue;
         if (!ap.fxLib && fxReplacedTypes.has(ap.type)) continue;
         if (!ap.fxLib && hiddenTypes.has(ap.type) && ap.type !== "hd") continue;
@@ -1375,7 +1381,16 @@ window.AvatarRenderer = (() => {
 
       await drawFxSprites(false);
 
+      const mX = mannequin ? padX - 16 + (Number(mannequin.mx) || 0) : 0;
+      const mY = mannequin ? originY - 112 + (Number(mannequin.my) || 0) : 0;
+      if (mannequin && mannequin.layers.stand) {
+        ctx.drawImage(mannequin.layers.stand, mX, mY);
+      }
+
       for (const slotType of drawOrder) {
+        if (mannequin && mannequin.layers[slotType]) {
+          ctx.drawImage(mannequin.layers[slotType], mX, mY);
+        }
         const list = byType.get(slotType);
         if (!list || !list.length) continue;
         const isHead = HEAD_TYPES.has(slotType);
