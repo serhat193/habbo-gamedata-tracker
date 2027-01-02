@@ -3,6 +3,7 @@ from pathlib import Path
 import ast
 import json
 import re
+from scan_status import record
 import xml.etree.ElementTree as ET
 from urllib.request import Request, urlopen
 
@@ -75,11 +76,12 @@ def parse_flash_client_url(ext_vars):
     return raw
 
 
-def parse_figuredata_xml_colors(ext_vars):
-    """Fetch official figuredata XML (if reachable) to avoid JSON numeric-hex corruption."""
+def palette_url(ext_vars):
     raw = ext_vars.get("external.figurepartlist.txt")
     if not raw:
-        return {}
+        return None
+    if isinstance(raw, list):
+        raw = sorted(raw, key=lambda s: not bool(re.search(r"/[a-fA-F0-9]{40}$", str(s))))
     url = None
     try:
         parsed = ast.literal_eval(str(raw))
@@ -95,8 +97,27 @@ def parse_figuredata_xml_colors(ext_vars):
         c = str(raw).strip()
         if c.startswith("http"):
             url = c.replace("http://", "https://", 1)
+    return url
+
+
+def parse_figuredata_xml_colors(ext_vars, stats):
+    """Share a validated palette across hotels only for a versioned Figuredata URL."""
+    url = palette_url(ext_vars)
     if not url:
-        return {}
+        raise ValueError("Missing palette URL")
+    match = re.fullmatch(r"https://(?:www\.habbo\.com(?:\.tr)?|sandbox\.habbo\.com)/gamedata/figuredata/([a-fA-F0-9]{40})", url)
+    path = STATE / "palettes" / (match[1].lower() + ".json") if match else None
+    if path and path.exists():
+        try:
+            colors = json.loads(path.read_text("utf8"))
+            if isinstance(colors, dict) and colors and all(
+                re.fullmatch(r"\d+:\d+", k) and isinstance(v, str) and re.fullmatch(r"[0-9A-F]{6}", v)
+                for k, v in colors.items()
+            ):
+                stats["hits"] += 1
+                return colors
+        except (ValueError, OSError):
+            pass
     xml_text = fetch_text(url, timeout=10)
     root = ET.fromstring(xml_text)
     colors = {}
@@ -107,6 +128,14 @@ def parse_figuredata_xml_colors(ext_vars):
             hx = (col.text or "").strip().lstrip("#").upper()
             if pid and cid and re.fullmatch(r"[0-9A-F]{6}", hx):
                 colors[f"{pid}:{cid}"] = hx
+    if not colors:
+        raise ValueError("Empty palette")
+    stats["downloads"] += 1
+    if path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(colors, sort_keys=True, separators=(",", ":")), encoding="utf8")
+        tmp.replace(path)
     return colors
 
 
@@ -157,11 +186,12 @@ def load_figuremap(hotel, flash_client_url):
     return None
 
 
-def build_hotel(hotel):
+def build_hotel(hotel, stats):
     fd_path = STATE / hotel / "figurepartlist_json.json"
     ev_path = STATE / hotel / "external_variables.json"
     et_path = STATE / hotel / "external_texts.json"
     if not fd_path.exists():
+        stats["errors"].append(hotel)
         print(f"{hotel} skipped (missing figurepartlist_json.json)")
         return
 
@@ -173,8 +203,10 @@ def build_hotel(hotel):
 
     xml_colors = {}
     try:
-        xml_colors = parse_figuredata_xml_colors(ext_vars)
-    except Exception:
+        xml_colors = parse_figuredata_xml_colors(ext_vars, stats)
+    except Exception as exc:
+        stats["errors"].append(hotel)
+        print(f"{hotel}: palette fallback to JSON ({exc})")
         xml_colors = {}
 
     palettes = {}
@@ -342,8 +374,11 @@ def build_hotel(hotel):
 
 
 def main():
+    stats = dict(hits=0, downloads=0, errors=[])
     for hotel in HOTELS:
-        build_hotel(hotel)
+        build_hotel(hotel, stats)
+    print("Palette cache:", stats)
+    record("palettes", **stats)
 
 
 if __name__ == "__main__":

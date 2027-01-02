@@ -4,6 +4,7 @@ import os
 import time
 import random
 import ssl
+from scan_status import record
 from http.client import IncompleteRead
 from urllib.error import HTTPError
 from pathlib import Path
@@ -175,6 +176,8 @@ def scan():
     save(index, data)
     import important
     important.update(data, stamp, successful)
+    record("scan", hotels={h: [s for s in PARSERS if (h, s) in successful] for h in HOTELS},
+           errors=[list(e[:-1]) for e in errors])
     for error in errors:
         print("ERROR", ascii(error))
     print(f"Scan complete: {len(successful)}/{len(HOTELS)*len(PARSERS)} sources at "

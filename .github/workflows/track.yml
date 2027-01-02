@@ -51,6 +51,7 @@ jobs:
       - run: python3 -m unittest
       - id: scan
         run: |
+          export SCAN_REPORT="$RUNNER_TEMP/automation.json"
           cp site/index.json "$RUNNER_TEMP/before.json"
           python3 important.py
           cp site/important.json "$RUNNER_TEMP/important-before.json"
@@ -79,6 +80,15 @@ jobs:
           fi
           # Save updated figuremap caches, but keep generated hotel JSON out of Git.
           python3 build_avatar.py
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          folder = Path(os.environ["RUNNER_TEMP"])
+          path = folder / "status.json"
+          status = json.loads(path.read_text())
+          status["automation"] = json.loads(Path(os.environ["SCAN_REPORT"]).read_text())
+          path.write_text(json.dumps(status, separators=(",", ":")))
+          PY
           git add state site/index.json site/important.json site/history site/important site/avatar/thumbs
           if ! git diff --cached --quiet; then
             git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Gamedata güncellendi"

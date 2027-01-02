@@ -1003,6 +1003,46 @@ function draw(preserve=false){
   renderWindow();
 }
 let checkedAt=0;
+let automation;
+function showScanStatus(){
+  const box=$("scanRows"), report=automation||{}, scan=report.scan;
+  box.replaceChildren();
+  function row(title,detail,stamp,warning=false){
+    const line=add(box,"div","",warning?"issue":"");
+    add(line,"strong",title);
+    add(line,"time",date(stamp));
+    add(line,"small",detail);
+  }
+  const stale=!scan||Date.now()-Date.parse(scan.at)>15*60000;
+  let warn=stale;
+  if(!scan) add(box,"p","Tarama raporuna ulaşılamadı. GitHub kayıtlarını kontrol edebilirsin.");
+  else{
+    if(stale)add(box,"p","Son rapor 15 dakikadan eski. Yeni yayın gecikmiş olabilir.","issue");
+    add(box,"h3","Gamedata · son kontrol");
+    for(const h of ["TR","COM","Sandbox"]){
+      const ok=scan.hotels[h]||[];
+      const failed=Object.keys(names).filter(s=>!ok.includes(s));
+      const last=Object.values(data?.[h]||{}).map(s=>s.history?.[0]?.time).filter(Boolean).sort().pop();
+      const message=failed.length?(scan.errors.some(e=>e[0]===h&&e.length===1)?"Sürüm listesi alınamadı":"Eksik · "+failed.map(s=>names[s]).join(", ")):"Son değişiklik · "+date(last);
+      row(h+" · "+ok.length+"/"+Object.keys(names).length,message,scan.at,!!failed.length);
+      warn ||= !!failed.length;
+    }
+    add(box,"h3","Ortak arşiv · son kontrol");
+    for(const [key,title] of [["furni","Mobi"],["clothes","Kıyafet"]]){
+      const r=report[key];
+      const info=r?[r.updated+" güncellendi",r.pending&&r.pending+" sırada",r.failed&&r.failed+" işlenemedi",
+        r.effects&&"Efektler yenilendi",r.handitems&&"El eşyaları yenilendi"].filter(Boolean).join(" · "):"Kontrol tamamlanamadı";
+      row(title+(r?" · "+r.total.toLocaleString("tr-TR"):""),info,r?.at,!r||!!r.failed);
+      warn ||= !r||!!r.failed;
+    }
+    const p=report.palettes;
+    row("Renk paletleri",p?p.hits+" önbellekten · "+p.downloads+" indirildi"+(p.errors.length?" · JSON yedeği: "+p.errors.join(", "):""):"Kontrol tamamlanamadı",p?.at,!p||!!p.errors.length);
+    warn ||= !p||!!p.errors.length;
+  }
+  $("scanInfo").classList.toggle("issue",warn);
+  $("scanLogs").href="https://github.com/serhat193/habbo-gamedata-tracker/actions/"+(report.run?"runs/"+report.run:"workflows/track.yml");
+}
+$("scanInfo").onclick=()=>{showScanStatus();$("scanPanel").showModal()};
 async function load(){
   if($("refresh").disabled)return;
   $("refresh").disabled=true;
@@ -1020,10 +1060,15 @@ async function load(){
       cache.clear();
       draw(true);
     }
-    const stamp=local?await get("local.json"):(await get("status.json"+version)).checked;
+    const status=local?{checked:await get("local.json")}:await get("status.json"+version);
+    const stamp=status.checked;
+    automation=status.automation;
+    showScanStatus();
     $("check").textContent=stamp?date(stamp)+" TSİ":"Tarama eksik";
     if(stamp) localStorage.setItem("lastScan",stamp);
   }catch{
+    automation=null;
+    showScanStatus();
     const saved=localStorage.getItem("lastScan");
     $("check").textContent=saved?date(saved)+" TSİ (son bilinen)":"Alınamadı";
     if(!data)$("list").textContent="Veriler yüklenemedi.";

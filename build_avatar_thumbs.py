@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from PIL import Image
+from scan_status import record
 
 CATS = ("hd", "hr", "ha", "he", "ea", "fa", "ch", "cc", "ca", "cp", "lg", "wa", "sh", "mc", "pt")
 HEAD_TYPES = {"hd", "fc", "ey", "hr", "hrb", "ha", "he", "ea", "fa"}
@@ -1255,10 +1256,14 @@ def main():
                 continue
             missing.append((cat, sid, union[cat][sid]))
 
+    stats = dict(total=sum(map(len, union.values())), updated=0, failed=0,
+                 pending=max(0, len(missing)-args.limit) if args.limit else 0,
+                 handitems=need_hi, effects=need_fx)
     if args.limit and len(missing) > args.limit:
         missing = missing[:args.limit]
 
     if not missing and not need_hi and not need_fx:
+        record("clothes", **stats)
         print("Avatar atlases v2 up to date (0 missing sets).")
         return
 
@@ -1315,13 +1320,18 @@ def main():
                 if lid in failed_libs:
                     had_net_fail = True
                     break
+            if had_net_fail:
+                stats["failed"] += 1
+                continue
             layers = render_set_layers(cat, parts, part_to_lib, loaded_libs)
             if layers:
+                stats["updated"] += 1
                 new_by_cat.setdefault(cat, {})[sid] = layers
                 if f"{cat}:{sid}" in new_skips:
                     new_skips.discard(f"{cat}:{sid}")
                     skipped_changed = True
-            elif not had_net_fail:
+            else:
+                stats["failed"] += 1
                 key = f"{cat}:{sid}"
                 if key not in new_skips:
                     new_skips.add(key)
@@ -1343,7 +1353,8 @@ def main():
         fx_meta = build_effects_atlas(client_url, workers=max(1, args.workers), patch_ids=use_patch, existing_fx_meta=fx_meta)
         fx_changed = True
 
-    if not new_by_cat and not skipped_changed and not hi_changed and not fx_changed:
+    if not new_by_cat and not skipped_changed and not hi_changed and not fx_changed and new_skips == set(idx["skip"]):
+        record("clothes", **stats)
         print("No atlas changes written.")
         return
 
@@ -1363,6 +1374,7 @@ def main():
     tmp = INDEX_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf8")
     tmp.replace(INDEX_PATH)
+    record("clothes", **stats)
     print(f"index.json (v2) updated: v={version}, patched_cats={len(new_by_cat)}, hi={len(hi_meta['ids']) if hi_meta else 0}, fx={len(fx_meta['ids']) if fx_meta else 0}, skip={len(new_skips)}")
 
 

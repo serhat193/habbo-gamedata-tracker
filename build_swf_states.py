@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import http.client
+from scan_status import record
 import json
 import math
 import os
@@ -543,10 +544,12 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if args.retry_errors:
         missing.extend(k for k in eligible if k in cache and cache[k] is None)
+    queued = max(0, len(missing) - args.limit) if args.limit else 0
     if args.limit > 0:
         missing = missing[: args.limit]
 
     if not missing:
+        record("furni", total=len(active_keys), updated=0, failed=0, pending=0)
         if pruned > 0 or not args.output.exists():
             save_cache(cache, args.output)
         elapsed = time.monotonic() - start
@@ -630,6 +633,7 @@ def main(argv: list[str] | None = None) -> int:
         f"null={null_count} err={err_count} (429={rl_count}) pruned={pruned} "
         f"total_cached={len(cache)} elapsed={elapsed:.1f}s"
     )
+    record("furni", total=len(active_keys), updated=ok, failed=err_count+null_count, pending=queued)
     return 130 if interrupted else 0
 
 
