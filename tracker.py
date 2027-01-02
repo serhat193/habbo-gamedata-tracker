@@ -2,6 +2,10 @@ import json
 import re
 import os
 import time
+import random
+import ssl
+from http.client import IncompleteRead
+from urllib.error import HTTPError
 from pathlib import Path
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -81,15 +85,31 @@ def changes(old, new):
 
 def fetch(url):
     for attempt in range(3):
+        start = time.monotonic()
         try:
             with urlopen(Request(url, headers={"User-Agent": "HabboGamedataTracker/1.0"}), timeout=25) as response:
                 if response.status != 200:
                     raise ValueError(response.status)
                 return response.read().decode("utf-8-sig")
-        except OSError:
-            if attempt == 2:
+        except (OSError, IncompleteRead) as exc:
+            reason = getattr(exc, "reason", exc)
+            transient = not isinstance(reason, ssl.SSLCertVerificationError)
+            if isinstance(exc, HTTPError):
+                transient = exc.code in (408, 429, 500, 502, 503, 504)
+                exc.close()
+            print(f"GET {url} attempt={attempt+1}/3 elapsed={time.monotonic()-start:.2f}s "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+            if attempt == 2 or not transient:
                 raise
-            time.sleep(2 ** attempt)
+            delay = 2 ** attempt + random.uniform(0, 1)
+            if isinstance(exc, HTTPError) and exc.headers:
+                wait = exc.headers.get("Retry-After", "").strip()
+                if wait:
+                    # Avoid both early retries and blocking the next scheduled scan.
+                    if not wait.isdecimal() or int(wait) > 30:
+                        raise
+                    delay = max(delay, int(wait))
+            time.sleep(delay)
 
 
 def save(path, data):
@@ -157,6 +177,8 @@ def scan():
     important.update(data, stamp, successful)
     for error in errors:
         print("ERROR", ascii(error))
+    print(f"Scan complete: {len(successful)}/{len(HOTELS)*len(PARSERS)} sources at "
+          f"{datetime.now(timezone.utc).isoformat(timespec='seconds')}")
     if not os.getenv("GITHUB_ACTIONS") and not errors:
         save(SITE / "local.json", stamp)
     return bool(errors)

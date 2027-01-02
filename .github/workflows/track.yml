@@ -38,13 +38,14 @@ jobs:
           fi
   track:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Habbo TLS stalls on the 26.04 image. Retest all hotels before moving.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7.0.1
         with:
           ref: main
       - run: python3 -m unittest
@@ -123,10 +124,10 @@ jobs:
           # Only the Pages artifact carries the heartbeat, never the Git history.
           cp "$RUNNER_TEMP/status.json" site/status.json
           sha256sum site/index.json site/index.html site/app.js site/style.css site/status.json > site/version.txt
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: site
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5.0.1
         id: publish
       - name: Yayını doğrula
         env:

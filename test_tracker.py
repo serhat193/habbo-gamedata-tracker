@@ -4,6 +4,40 @@ from pathlib import Path
 import tempfile
 import os
 import tracker as t
+from urllib.error import HTTPError, URLError
+from unittest.mock import MagicMock
+
+
+class FetchTests(unittest.TestCase):
+    url = "https://www.habbo.com/gamedata/hashes2"
+
+    def setUp(self):
+        self.enterContext(patch("builtins.print"))
+
+    @patch.object(t.time, "sleep")
+    @patch.object(t, "urlopen")
+    def test_recover(self, request, sleep):
+        response = MagicMock()
+        response.__enter__.return_value.status = 200
+        response.__enter__.return_value.read.return_value = b"ok"
+        request.side_effect = [URLError(TimeoutError("handshake timed out")),
+                               HTTPError(self.url, 503, "busy", {"Retry-After": "5"}, None),
+                               response]
+        self.assertEqual(t.fetch(self.url), "ok")
+        self.assertTrue(1 <= sleep.call_args_list[0].args[0] <= 2)
+        self.assertEqual(sleep.call_args_list[1].args[0], 5)
+
+    @patch.object(t.time, "sleep")
+    @patch.object(t, "urlopen")
+    def test_failures_propagate(self, request, sleep):
+        for error, attempts in [(URLError(t.ssl.SSLCertVerificationError()), 1),
+                                (HTTPError(self.url, 403, "forbidden", {}, None), 1),
+                                (TimeoutError(), 3)]:
+            request.reset_mock()
+            request.side_effect = error
+            with self.assertRaises(type(error)):
+                t.fetch(self.url)
+            self.assertEqual(request.call_count, attempts)
 
 
 class Tests(unittest.TestCase):
@@ -18,6 +52,7 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             t.changes(dict.fromkeys(range(100)), {1: "x"})
 
+    @patch("builtins.print", new=lambda *args, **kwargs: None)
     def test_scan(self):
         cwd = Path.cwd()
         with tempfile.TemporaryDirectory() as temp:
