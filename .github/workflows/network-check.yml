@@ -7,40 +7,24 @@ jobs:
   probe:
     strategy:
       matrix:
-        sample: [1,2]
-    runs-on: ubuntu-latest
+        sample: [ubuntu-latest,ubuntu-24.04-arm,macos-latest]
+    runs-on: ${{ matrix.sample }}
     timeout-minutes: 4
     steps:
       - name: Probe
         shell: python
         run: |
-          import ssl,socket,time,subprocess,urllib.request,concurrent.futures as f
+          import socket,ssl,subprocess,urllib.request,concurrent.futures
+          print(ssl.OPENSSL_VERSION)
           def test(h):
-           def log(*args):print(h,*args,flush=True)
-           def check(step,fn):
-            t=time.monotonic()
-            try:r=fn()
-            except Exception as e:r=str(e)
-            log(step,round(time.monotonic()-t,2),r)
-           def dial(af,addr):
-            with socket.socket(af,socket.SOCK_STREAM) as s:
-             s.settimeout(6)
-             t=time.monotonic()
-             s.connect(addr)
-             log(addr[0],"TCP",round(time.monotonic()-t,3))
-             with ssl.create_default_context().wrap_socket(s,server_hostname=h) as ss:return ss.version()
-           def dns():
-            seen=set()
-            for af,_,_,_,addr in socket.getaddrinfo(h,443,type=socket.SOCK_STREAM):
-             log("DNS",af.name,addr[0])
-             if af not in seen:
-              seen.add(af);check(af.name+" TLS",lambda:dial(af,addr))
-           check("resolve+connect",dns)
-           for path in (['/gamedata/hashes2','/gamedata/external_variables'] if 'habbo' in h else ['/']):
-            url='https://'+h+path
-            def py():
-             with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'HabboGamedataTracker/1.0'}),timeout=10) as r:return r.status,len(r.read())
-            check(path+' urllib',py)
-            for flag in ['-4','-6']:
-             check(path+' curl'+flag,lambda:subprocess.run(['curl',flag,'-sS','--connect-timeout','9','-m','14','-o','/dev/null','-w','%{remote_ip} DNS=%{time_namelookup} TCP=%{time_connect} TLS=%{time_appconnect} HTTP=%{http_code} bytes=%{size_download}',url],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True).stdout.strip())
-          with f.ThreadPoolExecutor(4) as pool:list(pool.map(test,['www.habbo.com','www.habbo.com.tr','sandbox.habbo.com','github.com']))
+           u='https://'+h+'/gamedata/hashes2'
+           for mode in ['default','tls12','tls13']:
+            ctx=ssl.create_default_context()
+            if mode=='tls12':ctx.maximum_version=ssl.TLSVersion.TLSv1_2
+            if mode=='tls13':ctx.minimum_version=ssl.TLSVersion.TLSv1_3
+            try:
+             with urllib.request.urlopen(u,context=ctx,timeout=5) as r:print(h,mode,r.status,len(r.read()))
+            except Exception as e:print(h,mode,str(e))
+           for flags in [[],['--tls-max','1.2']]:
+            print(h,flags,subprocess.run(['curl','-4','-LsS','--connect-timeout','5','--max-time','12','-o','/dev/null','-w','%{response_code} TCP=%{time_connect} TLS=%{time_appconnect}',*flags,u],capture_output=True,text=True).stdout)
+          with concurrent.futures.ThreadPoolExecutor(3) as pool:list(pool.map(test,['www.habbo.com','www.habbo.com.tr','sandbox.habbo.com']))
