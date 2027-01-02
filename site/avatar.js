@@ -2,6 +2,7 @@
 
 (() => {
   const $ = (id) => document.getElementById(id);
+  const tileName = set => set.inferred ? "≈ " + set.n : set.n;
 
   const CATEGORIES = [
     { key: "hd", label: "Yüz", required: true, groupEnd: true },
@@ -96,7 +97,9 @@
     return HOTEL_DOMAINS[h] ? h : "TR";
   }
 
-  function setStatus(msg, show = true) {
+  let drawingStatus = false;
+  function setStatus(msg, show = true, drawing = false) {
+    drawingStatus = drawing;
     const el = $("stageStatus");
     if (!el) return;
     el.textContent = msg || "";
@@ -191,41 +194,27 @@
       frameCacheKey = key;
     }
     const frameIdx = state.frame;
-    const cached = frameCache.get(frameIdx);
-    if (cached) {
-      blitAvatarCanvas(cached.canvas);
-      if (!isAnimTick) {
-        setStatus("", false);
-        const tf = Math.max(1, Number(cached.totalFrames) || 1);
-        if (tf !== state.detectedFrames) {
-          state.detectedFrames = tf;
-          updateAnimationControls();
-        }
-      }
-      return;
-    }
-
     const seq = ++state.renderSeq;
-    if (!isAnimTick) setStatus("Çiziliyor…", true);
+    const cached = frameCache.get(frameIdx);
+    if (!cached && !isAnimTick) setStatus("Çiziliyor…", true, true);
     try {
-      const { canvas, totalFrames } = await state.engine.renderFrame(cfg, frameIdx);
-      if (key === frameCacheKey) {
+      const { canvas, totalFrames } = cached || await state.engine.renderFrame(cfg, frameIdx);
+      if (!cached && key === frameCacheKey) {
         frameCache.set(frameIdx, { canvas, totalFrames });
       }
       if (seq !== state.renderSeq) return;
       blitAvatarCanvas(canvas);
-      if (!isAnimTick) {
-        setStatus("", false);
-        const tf = Math.max(1, Number(totalFrames) || 1);
-        if (tf !== state.detectedFrames) {
-          state.detectedFrames = tf;
-          updateAnimationControls();
-        }
+      // An animation tick can finish the first visible frame of a new outfit.
+      if (drawingStatus) setStatus("", false);
+      const tf = Math.max(1, Number(totalFrames) || 1);
+      if (tf !== state.detectedFrames) {
+        state.detectedFrames = tf;
+        updateAnimationControls();
       }
     } catch (err) {
       if (seq !== state.renderSeq) return;
       console.error(err);
-      setStatus("Çizim hatası", true);
+      setStatus("Çizim hatası", true, true);
     }
   }
 
@@ -682,7 +671,7 @@
       btn.setAttribute(
         "aria-label",
         setObj.n
-          ? `${setObj.n} (#${setObj.id}${tagSuffix})`
+          ? `${setObj.inferred ? "Tahmini ad: " : ""}${setObj.n} (#${setObj.id}${tagSuffix})`
           : `${catMeta?.label || catKey} #${setObj.id}${tagSuffix}`
       );
       btn.setAttribute("aria-pressed", String(currentId === setObj.id));
@@ -1931,7 +1920,7 @@
       ctx.drawImage(raw.canvas, 0, 0, raw.width, raw.height, Math.round((cw - dw) / 2), Math.round((ch - dh) / 2), dw, dh);
       if (tipCap) {
         if (setObj.n) {
-          tipCap.textContent = setObj.n;
+          tipCap.textContent = tileName(setObj);
           tipCap.hidden = false;
         } else {
           tipCap.hidden = true;
@@ -1952,7 +1941,7 @@
       tCtx.drawImage(src, 0, 0, 112, 112);
       if (tipCap) {
         if (setObj.n) {
-          tipCap.textContent = setObj.n;
+          tipCap.textContent = tileName(setObj);
           tipCap.hidden = false;
         } else {
           tipCap.hidden = true;

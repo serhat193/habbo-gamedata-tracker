@@ -523,6 +523,12 @@ window.AvatarRenderer = (() => {
         entry.canvas = await entry.promise;
         if (!entry.canvas) return null;
       }
+      // Disco suit 4167: the rear highlight has a stray registration point.
+      // Only correct the known bad asset, leaving future revisions alone.
+      if (name === "h_std_lg_4185_7_0" && entry.ox === 41 && entry.oy === 119 &&
+          entry.canvas.width === 18 && entry.canvas.height === 24) {
+        return { canvas: entry.canvas, ox: -22, oy: 23, fliph: false, flipv: false };
+      }
       return { canvas: entry.canvas, ox: entry.ox, oy: entry.oy, fliph: false, flipv: false };
     }
     const alias = lib.aliases.get(name);

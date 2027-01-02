@@ -325,7 +325,7 @@ function loadFigureNames(h){
       for(const [cat,group] of Object.entries(data.settypes||{})){
         for(const set of group.sets||[]){
           const name=set.n?.trim();
-          if(name&&!/^(?:\S+ name|\$.*\$)$/i.test(name))names.set("settype:"+cat+":"+set.id,name);
+          if(name&&!/^(?:\S+ name|\$.*\$)$/i.test(name))names.set("settype:"+cat+":"+set.id,set.inferred?"≈ "+name:name);
         }
       }
       figureNames.set(h,names);

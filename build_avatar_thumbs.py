@@ -19,7 +19,7 @@ import time
 import xml.etree.ElementTree as ET
 import zlib
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from scan_status import record
 
 CATS = ("hd", "hr", "ha", "he", "ea", "fa", "ch", "cc", "ca", "cp", "lg", "wa", "sh", "mc", "pt")
@@ -837,10 +837,118 @@ def _extract_cross_fx_refs(lib):
     return refs
 
 
-def render_effect_thumb(lib, extra_libs=None):
+def _tint_sample(avatar):
+    """Small neutral portrait using the same luminance mapping as applyAvatarTint."""
+    im = Image.new("RGBA", (24, 24))
+    pen = ImageDraw.Draw(im)
+    pen.rounded_rectangle((3, 3, 20, 21), 7, "#b48164", "#15151c")
+    pen.rounded_rectangle((4, 5, 18, 19), 5, "#ffdbab")
+    pen.rounded_rectangle((2, 1, 21, 11), 4, "#503b32", "#16151b")
+    pen.polygon([(4, 11), (10, 6), (17, 9), (18, 13), (4, 13)], "#ffdbab")
+    pen.line([(5, 5), (8, 3), (16, 3)], "#936a4b")
+    pen.rectangle((18, 12, 21, 15), "#c49370", "#25191a")
+    for x in (5, 12):
+        pen.rectangle((x, 11, x+2, 14), "white")
+        pen.rectangle((x, 11, x+1, 14), "#19151b")
+    pen.line([(8, 17), (11, 17), (12, 16)], "#59322a")
+    if avatar.get("ink") == "37":
+        im.putalpha(im.getchannel("A").point(lambda a: a // 2))
+    else:
+        def rgb(key):
+            h = avatar.get(key, "").lstrip("#")[-6:]
+            return bytes.fromhex(h) if re.fullmatch("[a-fA-F0-9]{6}", h) else None
+        fg, bg = rgb("foreground"), rgb("background") or bytes(3)
+        if not fg:
+            return None
+        def tint(r, g, b, a):
+            lum = (77*r + 150*g + 29*b) >> 8
+            return (*(lo + round((hi-lo)*lum/255) for lo, hi in zip(bg, fg)), a)
+        im.putdata([tint(*im.getpixel((x, y))) for y in range(24) for x in range(24)])
+    cell = Image.new("RGBA", (FX_CELL, FX_CELL))
+    cell.paste(im.resize((48, 48), Image.Resampling.NEAREST), (4, 4))
+    return cell
+
+
+def _motion_sample(name):
+    cell = Image.new("RGBA", (FX_CELL, FX_CELL))
+    pen = ImageDraw.Draw(cell)
+    ink, blue = "#98a5b9", "#6499ed"
+    if name == "Spin":
+        pen.arc((10, 17, 46, 39), 205, 510, blue, 3)
+        pen.polygon([(8, 26), (19, 25), (13, 17)], blue)
+        pen.ellipse((24, 24, 32, 32), ink)
+    elif name == "Hide":
+        pen.line([(8, 28), (18, 20), (28, 17), (38, 20), (48, 28),
+                  (38, 36), (28, 39), (18, 36), (8, 28)], ink, 3)
+        pen.ellipse((22, 22, 34, 34), outline=ink, width=3)
+        pen.line((12, 12, 44, 44), blue, 4)
+    elif name in ("HideBody", "HeadOnTheGround"):
+        y = 34 if name == "HeadOnTheGround" else 17
+        pen.ellipse((20, y-8, 36, y+8), outline=blue, width=3)
+        if y == 17:
+            pen.arc((13, 30, 43, 54), 180, 360, ink, 2)
+            pen.line((15, 28, 41, 46), blue, 3)
+        else:
+            pen.line((10, 44, 46, 44), ink, 3)
+    elif name in ("TrampolineJump", "Treadmill", "RollerSkatingSlide"):
+        pen.ellipse((29, 8, 36, 15), blue)
+        for pts in [[(31, 18), (25, 29), (33, 32), (36, 39)],
+                    [(17, 23), (23, 17), (35, 23), (41, 18)],
+                    [(25, 29), (20, 36), (12, 33)]]:
+            pen.line(pts, ink, 3)
+        if name == "Treadmill":
+            pen.rounded_rectangle((9, 41, 47, 47), 3, outline=blue, width=2)
+        elif name == "TrampolineJump":
+            pen.arc((9, 37, 47, 47), 0, 180, blue, 3)
+            pen.line([(9, 19), (9, 10), (13, 14)], blue, 2)
+        else:
+            for x in (28, 35, 42):
+                pen.ellipse((x, 42, x+4, 46), blue)
+    else:
+        return None
+    return cell
+
+
+def _focus_particles(im):
+    # Ignore distant faint pixels, then focus the densest cluster of sparse effects.
+    alpha = im.getchannel("A")
+    peak = alpha.getextrema()[1]
+    mask = alpha.point(lambda a: 255 if a >= max(1, peak // 3) else 0)
+    box = mask.getbbox()
+    if not box:
+        return im
+    mask = mask.crop(box)
+    w, h = mask.size
+    density = mask.histogram()[255] / (w*h)
+    if density > .18 and max(im.size) <= 2*max(w, h) and peak >= 180:
+        return im
+    im = im.crop(box)
+    window = 23 if density < .08 else 48
+    if max(w, h) > window:
+        def starts(n):
+            end = max(0, n - window)
+            return [*range(0, end, 8), end]
+        boxes = [(x, y, min(x+window, w), min(y+window, h)) for x in starts(w) for y in starts(h)]
+        def score(b):
+            tile = mask.crop(b)
+            tw, th = tile.size
+            weight = tile.histogram()[255]
+            if min(tw, th) > 6:
+                weight += tile.crop((3, 3, tw-3, th-3)).histogram()[255]
+            return weight
+        im = im.crop(max(boxes, key=score))
+        im = im.crop(im.getbbox())
+    if peak < 180:
+        im.putalpha(im.getchannel("A").point(lambda a: min(255, a * min(3, 220/peak))))
+        if max(hi for lo, hi in im.getextrema()[:3]) < 100:
+            im = im.point([min(255, i*3) for i in range(256)]*3 + list(range(256)))
+    return im
+
+
+def render_effect_thumb(lib, extra_libs=None, sample=0):
     """Render only the effect's own layers (no avatar body) cropped tight into a 56x56 cell."""
     extra_libs = extra_libs or {}
-    if not lib or (not lib.get("assets") and not extra_libs):
+    if not lib:
         return None
 
     cw = ch = 360
@@ -886,6 +994,11 @@ def render_effect_thumb(lib, extra_libs=None):
         except ET.ParseError:
             root = None
         if root is not None:
+            avatar = root.find("./avatar")
+            if avatar is not None and len(lib.get("assets", {})) <= 1:
+                portrait = _tint_sample(avatar)
+                if portrait is not None:
+                    return portrait
             dir_el = root.find("./direction[@offset]")
             pref_dir = (2 + _int_attr(dir_el, "offset", 0)) % 8 if dir_el is not None else 2
             pref_dirs = (pref_dir, 2, 0, 3, 1, 7)
@@ -901,6 +1014,8 @@ def render_effect_thumb(lib, extra_libs=None):
                 if first_ov is not None:
                     frames = first_ov.findall("./frame")
             frame_el = frames[len(frames) // 2] if len(frames) > 2 else (frames[0] if frames else None)
+            if sample and frames:
+                frame_el = frames[(len(frames)-1)*sample//4]
             frame_fxs = {}
             bp_items = []
             if frame_el is not None:
@@ -1016,6 +1131,16 @@ def render_effect_thumb(lib, extra_libs=None):
     if not bbox:
         return None
     cropped = canvas.crop(bbox)
+    if not sample and anim_xml and anim_xml.count("<frame") > 2 and cropped.getchannel("A").histogram()[0] > cropped.width*cropped.height*.82:
+        candidates = [cropped]
+        for index in (1, 3, 4):
+            candidate = render_effect_thumb(lib, extra_libs, index)
+            if candidate is not None:
+                candidates.append(candidate)
+        cropped = max(candidates, key=lambda im: sum(i*n for i,n in enumerate(im.getchannel("A").histogram())))
+    if sample:
+        return cropped
+    cropped = _focus_particles(cropped)
     w, h = cropped.size
     if w <= 0 or h <= 0:
         return None
@@ -1028,7 +1153,11 @@ def render_effect_thumb(lib, extra_libs=None):
     else:
         nw, nh = w, h
     cell = Image.new("RGBA", (FX_CELL, FX_CELL), (0, 0, 0, 0))
-    cell.paste(cropped, ((FX_CELL - nw) // 2, (FX_CELL - nh) // 2), cropped)
+    if max(nw, nh) <= 24:
+        factor = min(3, FX_MAX_INNER // max(nw, nh))
+        nw, nh = nw*factor, nh*factor
+        cropped = cropped.resize((nw, nh), Image.Resampling.NEAREST)
+    cell.paste(cropped, ((FX_CELL - nw) // 2, (FX_CELL - nh) // 2))
     return cell if cell.getbbox() else None
 
 
@@ -1109,6 +1238,8 @@ def build_effects_atlas(client_url, workers=8, patch_ids=None, existing_fx_meta=
         if not lib:
             continue
         cell = render_effect_thumb(lib, extra_libs=loaded)
+        if cell is None:
+            cell = _motion_sample(id_to_lib[id_num])
         if cell is not None:
             results[id_num] = cell
             rendered_count += 1
